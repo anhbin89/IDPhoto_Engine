@@ -1,0 +1,101 @@
+---
+description: Quy tắc bắt buộc cho dự án xử lý ảnh thẻ IDPhoto_Engine (sRGB, quality=100, quy trình 2 giai đoạn retouch/crop và xếp khổ in).
+---
+
+# IDPhoto_Engine — Quy tắc xử lý ảnh thẻ
+
+Tất cả các tác vụ xử lý ảnh trong dự án này **bắt buộc** tuân thủ các quy tắc dưới đây.
+
+## 1. Quy chuẩn màu sắc & chất lượng file
+- **Hệ màu sRGB bắt buộc**: Mọi ảnh đầu vào phải được kiểm tra và chuyển sang hệ màu **sRGB** (kèm áp dụng đúng hướng xoay EXIF) trước khi xử lý nếu ảnh gốc chưa ở sRGB (ví dụ: Display P3, Adobe RGB, CMYK, Grayscale...).
+- **Định dạng xuất chuẩn in**: Mọi file kết quả ở tất cả các giai đoạn đều xuất sang định dạng **`.jpg`** với thông số bắt buộc:
+  - `quality=100`
+  - `subsampling=0` (4:4:4, không nén suy giảm màu)
+  - Nhúng đầy đủ **sRGB ICC Profile**
+  - Gắn đúng metadata **DPI** theo bảng kích thước ở Mục 4
+- **Bảo toàn file gốc**: Tuyệt đối **không bao giờ** ghi đè, xoá hoặc chỉnh sửa trực tiếp lên file/folder đầu vào.
+
+## 2. Cấu trúc Input / Output & Quy tắc đặt tên
+Output luôn được đặt **cùng cấp ngay bên cạnh** file hoặc folder đầu vào.
+
+### Khi Input là 1 file đơn (`/duongdan/tengoc.ext`)
+- **Giai đoạn 1 (Retouch — giữ nguyên kích thước pixel gốc `(W, H)`)**:
+  `/duongdan/tengoc_retouch.jpg`
+- **Giai đoạn 2 (Crop theo kích thước ảnh thẻ)**:
+  `/duongdan/tengoc_retouch_<kichthuoc>.jpg`
+  *(Ví dụ: `tengoc_retouch_3x4.jpg`, `tengoc_retouch_4x6.jpg`, `tengoc_retouch_5x5.jpg`)*
+- **Giai đoạn 3 (Xếp khổ giấy in — khi được yêu cầu)**:
+  - File đơn 1 tờ: `/duongdan/tengoc_retouch_<kichthuoc>_sheet_<khogiay>.jpg` *(tự tăng `_2.jpg`, `_3.jpg` nếu đã tồn tại)*
+  - Nhiều tờ hoặc phối nhiều khổ: `/duongdan/tengoc_retouch_<kichthuoc>_sheet_<khogiay>/` *(tự tăng `_2`, `_3` nếu đã tồn tại)*
+
+### Khi Input là 1 folder (`/duongdan/TenFolder/`)
+Bảo toàn cấu trúc thư mục con (nếu có):
+- **Giai đoạn 1**: `/duongdan/TenFolder_retouch/` → chứa `anh1_retouch.jpg`, `anh2_retouch.jpg`...
+- **Giai đoạn 2**: `/duongdan/TenFolder_retouch_<kichthuoc>/` → chứa `anh1_retouch_<kichthuoc>.jpg`, `anh2_retouch_<kichthuoc>.jpg`...
+- **Giai đoạn 3 (khi được yêu cầu)**: `/duongdan/TenFolder_retouch_<kichthuoc>_sheet_<khogiay>/` *(tự tăng `_2`, `_3` nếu đã tồn tại để tuyệt đối không ghi đè lần chạy trước)*
+
+> **Lưu ý khi người dùng kéo ảnh trực tiếp vào khung chat (`.user_uploaded/`)**: Antigravity không truyền đường dẫn thư mục thật và tên file gốc của ảnh đính kèm. Hãy nhắc nhẹ người dùng nên copy đường dẫn Finder (`Option + Cmd + C`) dán vào chat để xuất ngang hàng đúng tên gốc trên máy; không âm thầm lưu kết quả vào `.user_uploaded/` mà không báo rõ.
+
+## 3. Quy trình tương tác bắt buộc (GĐ1 → Duyệt → GĐ2 → Tuỳ chọn GĐ3)
+
+### Kích hoạt tự động bằng đường dẫn (Auto-Trigger)
+Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 1 folder ảnh** (hoặc đính kèm ảnh mà không kèm yêu cầu khác), **tự động hiểu ngay là yêu cầu xử lý ảnh thẻ** mà không cần người dùng phải gõ lệnh mở đầu:
+- Đường dẫn file/folder gốc thông thường → **tự động kích hoạt Giai đoạn 1 (`idphoto-retouch`)** và hỏi ngay cấu hình GĐ1.
+- Đường dẫn đã có hậu tố `_retouch` (VD: `tengoc_retouch.jpg` hoặc `TenFolder_retouch/`) → **tự động hiểu là chuyển sang Giai đoạn 2 (`idphoto-crop`)** và hỏi ngay kích thước cần crop.
+- Đường dẫn đã có hậu tố `_retouch_<kichthuoc>` (VD: `tengoc_retouch_3x4.jpg`) → **tự động hỏi xếp khổ giấy in Giai đoạn 3 (`idphoto-print-sheet`)**.
+
+### Trước khi chạy Giai đoạn 1 (Retouch)
+**LUÔN hỏi gộp 1 lần** (dùng `ask_question` hoặc tóm tắt rõ ràng nếu user chưa cung cấp đủ) các thông số sau trước khi chỉnh sửa bất kỳ ảnh nào:
+1. **Màu phông nền**:
+   - **Phông trắng**: `#fafafa`
+   - **Phông xanh**: `#04a5d3`
+   - **Màu tuỳ chọn**: người dùng nhập mã hex
+   - **Giữ nguyên nền gốc**: chỉ làm sạch/đều ánh sáng phông
+   - *Nguyên tắc render nền*: Để AI (`image-generator`) render ánh sáng studio tự nhiên bám sát mã hex mục tiêu để viền tóc mềm thật; **không** dùng Python ép phẳng pixel nền cứng.
+2. **Trang phục** *(giữ gọn đúng 3 lựa chọn)*:
+   - **Giữ nguyên áo gốc**
+   - **Áo sơ mi trắng** (lịch sự, vừa vặn theo giới tính và dáng vai chủ thể)
+   - **Áo khác tuỳ chọn** (người dùng tự mô tả)
+3. **Mức độ Retouch** *(kèm ghi chú thêm nếu có như khử chói kính, trắng răng nhẹ...)*:
+   - **Tự nhiên** (nhẹ, ưu tiên hồ sơ/hộ chiếu khắt khe)
+   - **Chuẩn Studio** *(Mặc định)* (mịn da giữ vân, giảm thâm/bọng mắt 50–70%, tươi môi nhẹ, cân bằng sáng & sắc da, dọn tóc con & chỉnh cổ áo, xử lý tình huống nhẹ)
+   - **Kỹ lưỡng** (chỉn chu hơn cho hồ sơ/CV nhưng vẫn giữ kết cấu da thật)
+
+### Sau khi hoàn tất Giai đoạn 1 — Điểm dừng duyệt bắt buộc
+- **DỪNG LẠI** sau khi xuất xong file/folder `*_retouch`.
+- Hiển thị link các file `*_retouch.jpg` để người dùng xem và duyệt chất lượng (hoặc yêu cầu retouch lại nếu chưa ưng).
+- Hỏi người dùng chọn **1 hoặc nhiều kích thước crop** để chuyển sang Giai đoạn 2.
+
+### Sau khi hoàn tất Giai đoạn 2 (Crop)
+- Xác minh trực quan ảnh đã crop và báo cáo thông số (`px`, `cm`, `DPI`, `sRGB`).
+- Gợi ý nếu người dùng muốn tiếp tục xếp khổ giấy in bằng skill `idphoto-print-sheet`.
+
+## 4. Bảng quy chuẩn kích thước & DPI (Giai đoạn 2)
+- **`5x5`** (Visa Mỹ — 2×2 inch): **`5.08 × 5.08 cm @ 300 DPI`** → **`600 × 600 px`**
+- **Tất cả các kích thước khác**: **`600 DPI`** (`px = round(cm / 2.54 × 600)`):
+
+| Tên kích thước | Kích thước vật lý (cm) | DPI | Kích thước pixel (W × H) |
+| :--- | :--- | :---: | :---: |
+| `2x3` | `2.0 × 3.0 cm` | 600 | `472 × 709 px` |
+| `3x4` | `3.0 × 4.0 cm` | 600 | `709 × 945 px` |
+| `4x6` | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` |
+| `3.5x4.5` | `3.5 × 4.5 cm` | 600 | `827 × 1063 px` |
+| `5x5` | `5.08 × 5.08 cm` | **300** | **`600 × 600 px`** |
+| Tuỳ chọn `RxC` | `R × C cm` | 600 | `round(R/2.54*600) × round(C/2.54*600)` |
+
+## 5. Bảng khổ giấy in chuẩn & tối ưu chi phí (Giai đoạn 3 — Print Sheet)
+- **Màu nền Print Sheet bắt buộc**: **`#CCCCCC`** (xám trung tính giúp dễ thấy mép cắt khi ảnh thẻ dùng phông trắng).
+- **Chuẩn xuất Print Sheet**: **`300 DPI`** (mặc định chuẩn lab, có cờ `--dpi 600` khi cần), **Baseline JPEG (`progressive=False`)**, `quality=100`, `subsampling=0`, `sRGB ICC` (Relative Colorimetric + BPC), tự đọc kích thước vật lý `cm` từ pixel + DPI gốc của từng ảnh.
+- **5 khổ giấy in chuẩn (cm) & giá mặc định**:
+  - `9x12.7` (`2.700đ/tờ`) · `10x15` (`3.200đ/tờ`) · `11x15` (`3.200đ/tờ`) · `12.7x18` (`3.700đ/tờ`) · `15x21` (`4.800đ/tờ`)
+- **Quy trình 2 bước bắt buộc**: Luôn chạy `--mode plan` so sánh **6 phương án** (5 khổ đơn + `hybrid` phối tối ưu) và hỗ trợ thẻ `<số>tam` / `0tam` trong tên file → chờ người dùng chọn phương án → mới xuất file ngang hàng `_sheet_<khogiay>` (tự tăng `_2`, `_3`... chống ghi đè). Với 1 file đơn chưa có `<số>tam`, hỏi nhanh số tấm cần in (hoặc xếp đầy 1 tờ `--fill`).
+
+## 6. Nguyên tắc bảo toàn nhận diện (Identity Preservation)
+- Tuyệt đối giữ nguyên **100% đặc điểm nhận dạng khuôn mặt** của chủ thể: cấu trúc xương mặt, dáng mắt/mũi/miệng/tai, khoảng cách ngũ quan, nốt ruồi/đặc điểm cố định và độ tuổi tự nhiên.
+- Không làm da bệt nhựa/giả AI; luôn giữ vân da tự nhiên.
+
+## 7. Skills chuyên biệt của dự án
+Luôn đọc và áp dụng đúng skill tương ứng trong `.agents/skills/`:
+- **Giai đoạn 1 (Retouch + Phông + Áo)**: `idphoto-retouch`
+- **Giai đoạn 2 (Crop ảnh thẻ theo cm & DPI)**: `idphoto-crop`
+- **Giai đoạn 3 (Xếp khổ giấy in nền `#CCCCCC`)**: `idphoto-print-sheet`
