@@ -56,10 +56,10 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
    - **Giữ nguyên áo gốc**
    - **Áo sơ mi trắng** (lịch sự, vừa vặn theo giới tính và dáng vai chủ thể)
    - **Áo khác tuỳ chọn** (người dùng tự mô tả)
-3. **Mức độ Retouch** *(kèm ghi chú thêm nếu có như khử chói kính, trắng răng nhẹ...)*:
-   - **Tự nhiên** (nhẹ, ưu tiên hồ sơ/hộ chiếu khắt khe)
-   - **Chuẩn Studio** *(Mặc định)* (mịn da giữ vân, giảm thâm/bọng mắt 50–70%, tươi môi nhẹ, cân bằng sáng & sắc da, dọn tóc con & chỉnh cổ áo, xử lý tình huống nhẹ)
-   - **Kỹ lưỡng** (chỉn chu hơn cho hồ sơ/CV nhưng vẫn giữ kết cấu da thật)
+3. **Mức độ Retouch** *(luôn dùng ánh sáng beauty studio mềm dịu, giảm contrast gắt ở nếp nhăn, đồng đều sắc da mặt & cổ; mặc định làm đều nhẹ chân tóc bạc/nhuộm hở, tháo dây chuyền khi thay sơ mi trắng, làm sạch nám/tàn nhang nhưng giữ nốt ruồi nhận dạng; kèm ghi chú thêm nếu có như khử chói kính, trắng răng nhẹ...)*:
+   - **Tự nhiên** (nhẹ — ưu tiên hồ sơ/hộ chiếu khắt khe: sáng đều, giảm ~35–40% thâm mắt, giữ tối đa nét gốc)
+   - **Chuẩn Studio** *(Mặc định)* (da sáng mịn trắng hồng nhẹ, mờ ~65–75% khuyết điểm & bọng mắt, làm mềm ~45–50% nếp nhăn gắt, tươi môi nhẹ, dọn tóc con & đều nhẹ chân tóc)
+   - **Kỹ lưỡng** (chuẩn làm đẹp tiệm ảnh VN cho hồ sơ/CV: da sáng mịn trắng hồng rõ rệt mặt & cổ, làm sạch 85–95% nám/tàn nhang/đốm nâu, giảm ~75–85% bọng mắt & mềm ~60–70% nếp nhăn nhưng vẫn giữ 100% nhận diện và kết cấu da thật)
 
 ### Sau khi hoàn tất Giai đoạn 1 — Điểm dừng duyệt bắt buộc
 - **DỪNG LẠI** sau khi xuất xong file/folder `*_retouch`.
