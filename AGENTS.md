@@ -79,7 +79,7 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
    - **Giữ nguyên áo gốc**
    - **Áo sơ mi trắng** (lịch sự, vừa vặn theo giới tính và dáng vai chủ thể)
    - **Áo khác tuỳ chọn** (người dùng tự mô tả)
-3. **Mức độ Retouch** *(luôn dùng ánh sáng beauty studio mềm dịu, giảm contrast gắt ở nếp nhăn, đồng đều sắc da mặt & cổ; mặc định làm đều nhẹ chân tóc bạc/nhuộm hở, tháo dây chuyền khi thay sơ mi trắng, làm sạch nám/tàn nhang nhưng giữ nốt ruồi nhận dạng; kèm ghi chú thêm nếu có như khử chói kính, trắng răng nhẹ...)*:
+3. **Mức độ Retouch** *(luôn dùng ánh sáng beauty studio mềm dịu, giảm contrast gắt ở nếp nhăn, đồng đều sắc da mặt & cổ; mặc định làm đều nhẹ chân tóc bạc/nhuộm hở, tháo dây chuyền khi thay sơ mi trắng, làm sạch nám/tàn nhang nhưng giữ nốt ruồi nhận dạng; **tuyệt đối KHÔNG thêm mi giả / nối mi / chuốt mi dày dài hoặc trang điểm mắt nặng ở mọi preset trừ khi người dùng yêu cầu rõ**; kèm ghi chú thêm nếu có như khử chói kính, trắng răng nhẹ...)*:
    - **Tự nhiên** (nhẹ — ưu tiên hồ sơ/hộ chiếu khắt khe: sáng đều, giảm ~35–40% thâm mắt, giữ tối đa nét gốc)
    - **Chuẩn Studio** *(Mặc định)* (da sáng mịn trắng hồng nhẹ, mờ ~65–75% khuyết điểm & bọng mắt, làm mềm ~45–50% nếp nhăn gắt, tươi môi nhẹ, dọn tóc con & đều nhẹ chân tóc)
    - **Kỹ lưỡng** (chuẩn làm đẹp tiệm ảnh VN cho hồ sơ/CV: da sáng mịn trắng hồng rõ rệt mặt & cổ, làm sạch 85–95% nám/tàn nhang/đốm nâu, giảm ~75–85% bọng mắt & mềm ~60–70% nếp nhăn nhưng vẫn giữ 100% nhận diện và kết cấu da thật)
@@ -95,9 +95,9 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
   - Nếu chọn `Không` → không tạo thêm file, dùng nguyên `*_retouch` sang GĐ2 (`idphoto-crop`).
 - Sau đó gọi `ask_question` (`is_multi_select: true`) để chọn **1 hoặc nhiều kích thước crop** (kèm lựa chọn `Dừng tại đây`) cho Giai đoạn 2.
 
-### Sau khi hoàn tất Giai đoạn 2 (Crop)
-- Xác minh trực quan ảnh đã crop và báo cáo thông số (`px`, `cm`, `DPI`, `sRGB`).
-- **Gọi ngay `ask_question`** để chuyển sang GĐ3 (`idphoto-print-sheet`) mà không bắt gõ chat:
+### Sau khi hoàn tất Giai đoạn 2 (Crop — Tự động định vị local siêu nhanh + Preview 3 khung)
+- Chạy trực tiếp `crop_idphoto.py --mode preview` (OpenCV cục bộ `< 0.5s`, **không** tự đoán tọa độ bằng nhiều vòng lặp chậm) để hiển thị ảnh preview ngang **3 khung** (`75% / 70% / 65%` với `4x6_hc`; **`Mặc định / -10% / +10%`** — có kẹp an toàn trong dải hợp lệ Visa Mỹ/EU — với tất cả các cỡ còn lại) + gọi `ask_question` cho người dùng chọn → chạy `crop_idphoto.py --mode crop --variant <1|2|3>` xuất file sạch trong 1 lệnh.
+- Báo cáo thông số từ JSON của script (`px`, `cm`, `DPI`, `sRGB`, cảnh báo điều kiện Hộ chiếu VN / Schengen nếu có) và **gọi ngay `ask_question`** để chuyển sang GĐ3 (`idphoto-print-sheet`) mà không bắt gõ chat:
   - Với **file đơn** (chưa có `<số>tam`): gộp 1 bước gồm `Xếp sheet — 4 tấm (Recommended)`, `Xếp sheet — 8 tấm`, `Xếp đầy 1 tờ (tự chọn khổ in)`, `Crop thêm kích thước khác`, `Dừng tại đây (hoàn tất)` *(+ `Other` để nhập số tấm khác)*.
   - Với **thư mục** (hoặc file đã có `<số>tam`): `So sánh 6 phương án xếp khổ in (GĐ3) (Recommended)`, `Crop thêm kích thước khác`, `Dừng tại đây (hoàn tất)`.
 
@@ -105,14 +105,15 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
 - **`5x5`** (Visa Mỹ — 2×2 inch): **`5.08 × 5.08 cm @ 300 DPI`** → **`600 × 600 px`**
 - **Tất cả các kích thước khác**: **`600 DPI`** (`px = round(cm / 2.54 × 600)`):
 
-| Tên kích thước | Kích thước vật lý (cm) | DPI | Kích thước pixel (W × H) |
-| :--- | :--- | :---: | :---: |
-| `2x3` | `2.0 × 3.0 cm` | 600 | `472 × 709 px` |
-| `3x4` | `3.0 × 4.0 cm` | 600 | `709 × 945 px` |
-| `4x6` | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` |
-| `3.5x4.5` | `3.5 × 4.5 cm` | 600 | `827 × 1063 px` |
-| `5x5` | `5.08 × 5.08 cm` | **300** | **`600 × 600 px`** |
-| Tuỳ chọn `RxC` | `R × C cm` | 600 | `round(R/2.54*600) × round(C/2.54*600)` |
+| Tên kích thước | Kích thước vật lý (cm) | DPI | Kích thước pixel (W × H) | Ghi chú chuẩn |
+| :--- | :--- | :---: | :---: | :--- |
+| `2x3` | `2.0 × 3.0 cm` | 600 | `472 × 709 px` | Ảnh thẻ 2×3 VN |
+| `3x4` | `3.0 × 4.0 cm` | 600 | `709 × 945 px` | Ảnh thẻ 3×4 VN |
+| `4x6` | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` | Ảnh thẻ 4×6 hồ sơ VN |
+| **`4x6_hc`** | **`4.0 × 6.0 cm`** | **600** | **`945 × 1417 px`** | **Hộ chiếu Việt Nam**: diện tích 2D đầu+mặt `75%` (preview `75% / 70% / 65%`), mắt tỉ lệ `2:3` (`40%` từ mép trên), nền trắng `#ffffff`, nhìn thẳng, lộ 2 vành tai, đầu trần, không kính |
+| `3.5x4.5` | `3.5 × 4.5 cm` | 600 | `827 × 1063 px` | Visa Châu Âu / Schengen (`34.5 mm` đầu / `3.0 mm` lề trên) |
+| `5x5` | `5.08 × 5.08 cm` | **300** | **`600 × 600 px`** | **Visa Mỹ (`2×2 in @ 300 DPI`)**: đầu `1.29 in` (`64.5%`, dải `50–69%`), mắt từ đáy `1.18 in` (`59%`, dải `56–69%`), nền trắng/trắng ngà, không kính; giữ `quality=100` nếu `≤ 240 KB` (tự hạ nhẹ chỉ khi vượt `240 KB` để nộp DS-160) |
+| Tuỳ chọn `RxC` | `R × C cm` | 600 | `round(R/2.54*600) × round(C/2.54*600)` | Tỉ lệ tuỳ chọn theo cm |
 
 ## 5. Bảng khổ giấy in chuẩn & tối ưu chi phí (Giai đoạn 3 — Print Sheet)
 - **Màu nền & căn lề Print Sheet bắt buộc**: Nền **`#CCCCCC`** (xám trung tính giúp dễ thấy mép cắt khi ảnh thẻ dùng phông trắng), **căn giữa mặc định (`center=True`)** khối ảnh trên từng tờ in để viền cân đối đều các bên.
