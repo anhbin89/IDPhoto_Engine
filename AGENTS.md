@@ -84,7 +84,7 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
 | Tuỳ chọn `RxC` | `R × C cm` | 600 | `round(R/2.54*600) × round(C/2.54*600)` |
 
 ## 5. Bảng khổ giấy in chuẩn & tối ưu chi phí (Giai đoạn 3 — Print Sheet)
-- **Màu nền Print Sheet bắt buộc**: **`#CCCCCC`** (xám trung tính giúp dễ thấy mép cắt khi ảnh thẻ dùng phông trắng).
+- **Màu nền & căn lề Print Sheet bắt buộc**: Nền **`#CCCCCC`** (xám trung tính giúp dễ thấy mép cắt khi ảnh thẻ dùng phông trắng), **căn giữa mặc định (`center=True`)** khối ảnh trên từng tờ in để viền cân đối đều các bên.
 - **Chuẩn xuất Print Sheet**: **`300 DPI`** (mặc định chuẩn lab, có cờ `--dpi 600` khi cần), **Baseline JPEG (`progressive=False`)**, `quality=100`, `subsampling=0`, `sRGB ICC` (Relative Colorimetric + BPC), tự đọc kích thước vật lý `cm` từ pixel + DPI gốc của từng ảnh.
 - **5 khổ giấy in chuẩn (cm) & giá mặc định**:
   - `9x12.7` (`2.700đ/tờ`) · `10x15` (`3.200đ/tờ`) · `11x15` (`3.200đ/tờ`) · `12.7x18` (`3.700đ/tờ`) · `15x21` (`4.800đ/tờ`)

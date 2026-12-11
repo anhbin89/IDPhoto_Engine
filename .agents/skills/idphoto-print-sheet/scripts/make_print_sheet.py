@@ -2401,7 +2401,7 @@ def render_and_save_plan(
     input_path: Path,
     plan: OptionSummary,
     quality: int = 100,
-    center: bool = False,
+    center: bool = True,
 ) -> tuple[dict[str, list[Path]], list[str]]:
     saved_by_size: dict[str, list[Path]] = {k: [] for k in PAPER_KEYS}
     warnings: list[str] = []
@@ -2779,8 +2779,17 @@ def add_common_cli_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--center",
+        dest="center",
         action="store_true",
-        help="Căn giữa khối ảnh trên từng tờ giấy để phần giấy dư chia đều hai bên / bốn bên",
+        default=True,
+        help="Căn giữa khối ảnh trên từng tờ giấy (bật mặc định)",
+    )
+    parser.add_argument(
+        "--top-left",
+        "--no-center",
+        dest="center",
+        action="store_false",
+        help="Dồn khối ảnh về góc trên-trái thay vì căn giữa mặc định",
     )
     parser.add_argument("--quality", type=int, default=100, help="Chất lượng JPEG xuất ra (mặc định 100)")
     parser.add_argument(

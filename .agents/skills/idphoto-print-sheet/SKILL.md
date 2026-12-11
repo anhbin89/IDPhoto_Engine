@@ -64,7 +64,7 @@ Script thực thi độc lập: [make_print_sheet.py](./scripts/make_print_sheet
 
 - **Nền sheet**: xám nhạt **`#CCCCCC`** (`RGB 204, 204, 204`) giúp tách rõ mép ảnh thẻ phông trắng `#fafafa`.
 - **Lề mép & khe cắt tự động co giãn (`0.20 → 0.05 cm`, bước `0.05 cm`)**: mặc định ưu tiên rộng nhất `0.20 cm`, chỉ hạ xuống `0.15 / 0.10 / 0.05 cm` (`--min-margin`) khi thực sự giảm chi phí/số tờ; tờ còn dư chỗ tự nới rộng lề tối đa. Có thể khóa cứng bằng `--margin` / `--gap`.
-- **Thứ tự ưu tiên bố cục**: Rẻ nhất → Ít tờ nhất → Lề/khe rộng nhất → Gom block lưới thẳng cùng kích thước/cùng file gốc, dồn gọn góc trên-trái (dễ xén giấy thừa bên phải/dưới; thêm `--center` nếu muốn căn giữa) → fallback 2D Bin Packing (**MaxRects**). Giữ nguyên các ngoại lệ sát mép chuẩn (`2×6x9` trên `9x12.7`, `2×9x12.7` trên `12.7x18`, `4×6x9` trên `12.7x18`, `2×10x15` trên `15x21`, `5×6x9` trên `15x21`).
+- **Thứ tự ưu tiên bố cục**: Rẻ nhất → Ít tờ nhất → Lề/khe rộng nhất → Gom block lưới thẳng cùng kích thước/cùng file gốc, **căn giữa mặc định trên từng tờ giấy** để phần viền xám `#CCCCCC` cân đối đều các bên (thêm `--top-left` nếu muốn dồn góc trên-trái) → fallback 2D Bin Packing (**MaxRects**). Giữ nguyên các ngoại lệ sát mép chuẩn (`2×6x9` trên `9x12.7`, `2×9x12.7` trên `12.7x18`, `4×6x9` trên `12.7x18`, `2×10x15` trên `15x21`, `5×6x9` trên `15x21`).
 - **Chuẩn màu & xuất file**: chuyển đổi ICC sang **sRGB (RGB 8-bit)** bằng **Relative Colorimetric + Black Point Compensation (BPC)** qua `color_srgb.py`; xuất **Baseline JPEG (`progressive=False`)**, `quality=100`, `subsampling=0`, `dpi=(300, 300)` (hoặc `--dpi 600`), nhúng `sRGB ICC`. Tuyệt đối không sửa/ghi đè ảnh gốc.
 
 ## Cách chạy
@@ -82,10 +82,10 @@ python3 .agents/skills/idphoto-print-sheet/scripts/make_print_sheet.py "<anh_ret
 # File đơn — Xếp đầy tối đa 1 tờ 11x15cm và xuất ngay
 python3 .agents/skills/idphoto-print-sheet/scripts/make_print_sheet.py "<anh_retouch_5x5.jpg>" --fill 11x15 --mode all-11x15
 
-# Tuỳ chọn nâng cao (đổi giá, đổi DPI 600, khóa lề/khe, căn giữa, bỏ qua <số>tam):
+# Tuỳ chọn nâng cao (đổi giá, đổi DPI 600, khóa lề/khe, dồn góc trên-trái, bỏ qua <số>tam):
 python3 .agents/skills/idphoto-print-sheet/scripts/make_print_sheet.py "<duong_dan>" \
   --price-9x12.7 2700 --price-10x15 3200 --price-11x15 3200 --price-12.7x18 3700 --price-15x21 4800 \
-  --min-margin 0.05 --dpi 300 --quality 100 --center --ignore-qty
+  --min-margin 0.05 --dpi 300 --quality 100 --top-left --ignore-qty
 ```
 
 ## Xác minh sau khi xuất
