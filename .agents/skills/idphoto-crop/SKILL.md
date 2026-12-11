@@ -10,7 +10,7 @@ description: >-
 
 # Stage 2: ID Photo Crop (`idphoto-crop`)
 
-This skill handles **Stage 2** of the IDPhoto_Engine pipeline: framing and cropping approved Stage 1 retouched images (`*_retouch.jpg`) into exact physical `cm` print dimensions with proper DPI, biometric millimeter precision, sRGB ICC (via shared `.agents/lib/color_srgb.py` & `.agents/lib/image_io.py`, auto `.venv`), and Baseline JPEG (`progressive=False`, `quality=100`, `subsampling=0`).
+This skill handles **Stage 2** of the IDPhoto_Engine pipeline: framing and cropping approved Stage 1 retouched images (`*_retouch.jpg`) **or** Stage 1.5 smoothed images (`*_retouch_smoothskin.jpg`, whenever `idphoto_smoothskin` was applied) into exact physical `cm` print dimensions with proper DPI, biometric millimeter precision, sRGB ICC (via shared `.agents/lib/color_srgb.py` & `.agents/lib/image_io.py`, auto `.venv`), and Baseline JPEG (`progressive=False`, `quality=100`, `subsampling=0`).
 
 ## Supported Sizes & Mandatory DPI / Biometric Framing Rules
 
@@ -81,8 +81,8 @@ python3 .agents/skills/idphoto-crop/scripts/crop_idphoto.py \
 *(For folders where subjects stand at different positions, inspect each image and run per-file with tailored coordinates into the sibling folder `KhachA_retouch_<size>/` using `--output-dir`.)*
 
 ### Naming Rules Enforced Automatically
-- Single file `/dir/tengoc_retouch.jpg` + size `3.5x4.5` → `/dir/tengoc_retouch_3.5x4.5.jpg`
-- Folder `/dir/KhachA_retouch/` + size `3.5x4.5` → `/dir/KhachA_retouch_3.5x4.5/anh1_retouch_3.5x4.5.jpg`
+- Single file `/dir/tengoc_retouch.jpg` (or `tengoc_retouch_smoothskin.jpg`) + size `3.5x4.5` → `/dir/tengoc_retouch_3.5x4.5.jpg` (or `/dir/tengoc_retouch_smoothskin_3.5x4.5.jpg`)
+- Folder `/dir/KhachA_retouch/` (or `KhachA_retouch_smoothskin/`) + size `3.5x4.5` → `/dir/KhachA_retouch_3.5x4.5/anh1_retouch_3.5x4.5.jpg` (or `/dir/KhachA_retouch_smoothskin_3.5x4.5/anh1_retouch_smoothskin_3.5x4.5.jpg`)
 
 ### Handling Tight Source Photos
 If `crop_idphoto.py` reports `"framing_warning": true`:

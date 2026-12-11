@@ -65,8 +65,8 @@ For each entry in `manifest.json`, invoke the `image-generator` subagent referen
 
 Always include **all** of the following blocks in the brief sent to `image-generator`:
 
-1. **Identity & Framing Lock (Non-Negotiable)**:
-   - *"Edit the provided reference portrait photo directly. Preserve 100% of the subject's exact facial identity, bone structure, exact eye/eyebrow/nose/mouth/ear shapes, facial proportions, distinctive permanent identity moles/birthmarks, hairstyle shape, and authentic likeness. Keep the exact same camera framing, aspect ratio, head size, pose, and calm expression as the input image."*
+1. **Identity & STRICT Full-Frame Anti-Crop Lock (Non-Negotiable)**:
+   - *"Edit the provided reference portrait photo directly. Preserve 100% of the subject's exact facial identity, bone structure, exact eye/eyebrow/nose/mouth/ear shapes, facial proportions, distinctive permanent identity moles/birthmarks, hairstyle shape, and authentic likeness. CRITICAL FRAMING RULE: Preserve 100% of the exact original wide camera framing, camera distance, zoom level, head-to-frame proportion, full empty headroom above the hair, and full shoulders/arms/chest/torso visible in the input photo. DO NOT zoom in, DO NOT crop tighter, and DO NOT reframe into a close-up passport/ID headshot — keep all original margins wide and uncropped so the photo can later be cropped into multiple aspect ratios."*
 2. **Global Vietnamese Studio Lighting & Anti-Harsh-Contrast Rule (Always Include)**:
    - *"Use soft, diffused frontal studio beauty lighting with LOW harsh micro-contrast on skin folds and wrinkles (NEVER apply gritty clarity/high-contrast sharpening that accentuates creases or pores). Match brightness and skin tone seamlessly across both the face and neck."*
 3. **Retouch Preset Block (3 Calibrated Tiers)**:
@@ -77,14 +77,14 @@ Always include **all** of the following blocks in the brief sent to `image-gener
    - **Kỹ lưỡng *(Làm đẹp tiệm ảnh VN cho hồ sơ / CV)***:
      - *"Apply polished high-end Vietnamese beauty-studio retouching (soft frequency-separation look) while keeping 100% authentic likeness and subtle natural skin realism (never cartoonish): brighten and shift the complexion noticeably fairer, fresher, and more luminous with a healthy rosy-ivory/rosy-pink studio tone ('da sáng mịn, trắng hồng') seamlessly matched across both face and neck (removing dull yellowish/tan cast); cleanly remove 85–95% of freckles, melasma patches, dark spots, and blemishes on cheeks/forehead/temples (still preserving clear distinctive identity moles); reduce under-eye bags, puffiness, and dark circles by ~75–85%; smoothly soften harsh forehead, nasolabial, and neck wrinkles by ~60–70% for a genuinely rested, radiant, flattering look; keep eyes crisp and bright; add a fresh flattering rosy-pink lip tint; neatly tidy stray hairs and blend exposed pale/gray hairline roots cleanly into the main hair tone."*
    - Append any custom user notes (e.g., *"remove eyeglass lens glare cleanly while keeping natural eyes behind the lenses"*, *"very subtle natural teeth brightening"*).
-4. **Backdrop Block** *(Natural Studio Lighting — No Hard Cutout)*:
-   - If `#fafafa` (Phông trắng): *"Replace the background with a clean, evenly lit off-white studio ID-photo backdrop closely matching hex #fafafa, with soft natural studio lighting and realistic fine hair-edge blending (no harsh cutout edges or wall shadows)."*
-   - If `#04a5d3` (Phông xanh): *"Replace the background with a clean, evenly lit studio blue ID-photo backdrop closely matching hex #04a5d3, with soft natural studio lighting and realistic fine hair-edge blending (no harsh cutout edges)."*
-   - If custom hex `#RRGGBB`: *"Replace the background with a clean, evenly lit studio ID-photo backdrop closely matching hex #RRGGBB, with soft natural studio lighting and realistic fine hair-edge blending."*
-   - If keeping original: *"Keep the original background, only cleaning up distracting marks/seams and evening out harsh shadows naturally."*
+4. **Backdrop Block** *(Natural Studio Lighting — No Hard Cutout, No Auto-Zoom)*:
+   - If `#fafafa` (Phông trắng): *"Replace the background with a clean, evenly lit off-white studio portrait backdrop closely matching hex #fafafa, with soft natural studio lighting and realistic fine hair-edge blending (no harsh cutout edges or wall shadows), while strictly keeping the full original wide framing without zooming in."*
+   - If `#04a5d3` (Phông xanh): *"Replace the background with a clean, evenly lit studio blue portrait backdrop closely matching hex #04a5d3, with soft natural studio lighting and realistic fine hair-edge blending (no harsh cutout edges), while strictly keeping the full original wide framing without zooming in."*
+   - If custom hex `#RRGGBB`: *"Replace the background with a clean, evenly lit studio portrait backdrop closely matching hex #RRGGBB, with soft natural studio lighting and realistic fine hair-edge blending, while strictly keeping the full original wide framing without zooming in."*
+   - If keeping original: *"Keep the original background and full original wide framing, only cleaning up distracting marks/seams and evening out harsh shadows naturally."*
 5. **Outfit & Accessory Block**:
    - If keeping original: *"Keep the subject's original clothing (and accessories/necklaces if any) completely intact, only neatening harsh fabric wrinkles and aligning the collar cleanly under soft studio lighting."*
-   - If `Áo sơ mi trắng`: *"Completely replace the subject's top with a crisp, neat, well-fitting classic white collared button-up dress shirt tailored to the subject's gender (classic structured men's dress shirt vs elegant feminine collared white shirt with neat sleeves covering upper arms), with the **top collar button left comfortably unbuttoned** forming a clean, neat, modest open-collar V at the base of the throat (NEVER buttoned tightly all the way to the top neck button when not wearing a necktie), and cleanly remove distracting necklaces/pendants for a formal ID photo look. Match the subject's exact shoulder frame, neck proportions, and soft studio lighting naturally with realistic fabric texture and shading."*
+   - If `Áo sơ mi trắng`: *"Completely replace the subject's top with a crisp, neat, well-fitting classic white collared button-up dress shirt tailored to the subject's gender (classic structured men's dress shirt vs elegant feminine collared white shirt with neat sleeves covering upper arms), with the **top collar button left comfortably unbuttoned** forming a clean, neat, modest open-collar V at the base of the throat (NEVER buttoned tightly all the way to the top neck button when not wearing a necktie), and cleanly remove distracting necklaces/pendants for a neat studio portrait look. Match the subject's exact shoulder frame, neck proportions, torso framing, and soft studio lighting naturally with realistic fabric texture and shading."*
    - If custom outfit: describe the user's exact outfit cleanly with natural studio lighting and realistic collar/shoulder fit.
 
 ### Refining Stage 1 (`v2` Iteration Rule)
@@ -94,9 +94,9 @@ When the user requests a tweak after reviewing `v1`:
 
 > **Tip for folders (batch)**: Process in small parallel subagent batches (2–3 at a time) and track each file's AI output path.
 
-## Step 4: Finalize Exact Original Dimensions, sRGB & Quality=100
+## Step 4: Finalize Full-Frame Uncropped Output, sRGB & Quality=100
 
-Run [finalize_retouch.py](./scripts/finalize_retouch.py) to match each AI-edited image back to the **exact original `(width, height)`**, normalize via shared `.agents/lib/color_srgb.py` (Relative Colorimetric + BPC), and save to `target_output_path` (`tengoc_retouch.jpg`) as **Baseline JPEG** (`progressive=False`, `quality=100`, `subsampling=0`, embedded `sRGB ICC`, preserved DPI). Do **not** run extra standalone commands to inspect ICC afterward — rely directly on the script's JSON output.
+Run [finalize_retouch.py](./scripts/finalize_retouch.py) to finalize each AI-edited image **WITHOUT EVER CROPPING** (if AI aspect ratio drifts slightly, it smoothly pads uniform top/side backdrop to match `(width, height)`, or preserves the full uncropped AI aspect ratio with a warning when shoulders touch side edges), normalize via shared `.agents/lib/color_srgb.py` (Relative Colorimetric + BPC), and save to `target_output_path` (`tengoc_retouch.jpg`) as **Baseline JPEG** (`progressive=False`, `quality=100`, `subsampling=0`, embedded `sRGB ICC`, preserved DPI). Do **not** run extra standalone commands to inspect ICC afterward — rely directly on the script's JSON output.
 
 ```bash
 python3 .agents/skills/idphoto-retouch/scripts/finalize_retouch.py \
@@ -109,13 +109,15 @@ python3 .agents/skills/idphoto-retouch/scripts/finalize_retouch.py \
 
 After finalizing, remove `/Users/anhbin/Pictures/Project/IDPhoto_Engine/.tmp_staging` so the workspace stays spotless.
 
-## Step 5: Visual Inspection & Mandatory Checkpoint
+## Step 5: Visual Inspection, Anti-Crop Verification & Mandatory Checkpoint
 
-1. Visually inspect the finalized `*_retouch.jpg` image(s) using `read_file` to verify:
+1. Visually inspect the finalized `*_retouch.jpg` image(s) using `read_file` and compare against the original framing:
+   - **Full-Frame Anti-Crop Check**: Verify headroom above hair and width of shoulders/torso match the original wide framing (no accidental AI zoom-in or cropped margins; check `framing_drift_warning` from JSON). If the AI zoomed in tightly and cut headroom/shoulders, regenerate cleanly before presenting!
    - Subject identity & distinctive moles are 100% preserved.
    - Lighting is soft and flattering (no harsh wrinkle contrast), face & neck skin tones match cleanly, blemishes/eye bags are appropriately softened without looking plastic.
    - Hair edges blend naturally against the studio backdrop and exposed roots/flyaways look clean.
    - Shirt collar/shoulders (if swapped) look natural, symmetric, and free of leftover necklace artifacts.
 2. **STOP and report to the user**:
    - Provide clickable links to all `*_retouch.jpg` output files (plus verified dimensions `W × H`, `DPI`, `sRGB`, `quality=100`).
-   - Ask the user to approve the Stage 1 result (or specify tweaks) AND choose **1 or more Stage 2 crop sizes** (`2x3`, `3x4`, `4x6`, `3.5x4.5`, `5x5 [5.08×5.08cm @ 300 DPI]`, or custom `RxC` cm) before proceeding to `idphoto-crop`.
+   - Ask the user to approve the Stage 1 result (or specify tweaks).
+   - Once Stage 1 is approved, automatically proceed to **Stage 1.5 (`idphoto_smoothskin`)** to generate and display the 2×2 skin-smoothing comparison preview (`Không / Nhẹ / Vừa / Mạnh`) before moving to **Stage 2 (`idphoto-crop`)**!

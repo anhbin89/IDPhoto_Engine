@@ -30,30 +30,39 @@ Tất cả các tác vụ xử lý ảnh trong dự án này **bắt buộc** tu
 Output luôn được đặt **cùng cấp ngay bên cạnh** file hoặc folder đầu vào.
 
 ### Khi Input là 1 file đơn (`/duongdan/tengoc.ext`)
-- **Giai đoạn 1 (Retouch — giữ nguyên kích thước pixel gốc `(W, H)`)**:
+- **Giai đoạn 1 (Retouch — tuyệt đối KHÔNG crop, giữ nguyên khung rộng gốc)**:
   `/duongdan/tengoc_retouch.jpg`
+- **Giai đoạn 1.5 (Smoothskin — tuỳ chọn làm mịn da kèm preview 4 mức `Không / Nhẹ / Vừa / Mạnh`)**:
+  - Nếu chọn `Nhẹ / Vừa / Mạnh`: `/duongdan/tengoc_retouch_smoothskin.jpg` *(dùng chính file này cho GĐ2 & GĐ3)*
+  - Nếu chọn `Không`: không tạo thêm file, dùng nguyên `tengoc_retouch.jpg` cho GĐ2 & GĐ3
 - **Giai đoạn 2 (Crop theo kích thước ảnh thẻ)**:
-  `/duongdan/tengoc_retouch_<kichthuoc>.jpg`
-  *(Ví dụ: `tengoc_retouch_3x4.jpg`, `tengoc_retouch_4x6.jpg`, `tengoc_retouch_5x5.jpg`)*
+  `/duongdan/tengoc_retouch_<kichthuoc>.jpg` *(hoặc `/duongdan/tengoc_retouch_smoothskin_<kichthuoc>.jpg` nếu đã áp dụng GĐ1.5)*
+  *(Ví dụ: `tengoc_retouch_3x4.jpg`, `tengoc_retouch_smoothskin_3.5x4.5.jpg`)*
 - **Giai đoạn 3 (Xếp khổ giấy in — khi được yêu cầu)**:
-  - File đơn 1 tờ: `/duongdan/tengoc_retouch_<kichthuoc>_sheet_<khogiay>.jpg` *(tự tăng `_2.jpg`, `_3.jpg` nếu đã tồn tại)*
-  - Nhiều tờ hoặc phối nhiều khổ: `/duongdan/tengoc_retouch_<kichthuoc>_sheet_<khogiay>/` *(tự tăng `_2`, `_3` nếu đã tồn tại)*
+  - File đơn 1 tờ: `/duongdan/<ten_da_crop>_sheet_<khogiay>.jpg` *(tự tăng `_2.jpg`, `_3.jpg` nếu đã tồn tại)*
+  - Nhiều tờ hoặc phối nhiều khổ: `/duongdan/<ten_da_crop>_sheet_<khogiay>/` *(tự tăng `_2`, `_3` nếu đã tồn tại)*
 
 ### Khi Input là 1 folder (`/duongdan/TenFolder/`)
 Bảo toàn cấu trúc thư mục con (nếu có):
 - **Giai đoạn 1**: `/duongdan/TenFolder_retouch/` → chứa `anh1_retouch.jpg`, `anh2_retouch.jpg`...
-- **Giai đoạn 2**: `/duongdan/TenFolder_retouch_<kichthuoc>/` → chứa `anh1_retouch_<kichthuoc>.jpg`, `anh2_retouch_<kichthuoc>.jpg`...
-- **Giai đoạn 3 (khi được yêu cầu)**: `/duongdan/TenFolder_retouch_<kichthuoc>_sheet_<khogiay>/` *(tự tăng `_2`, `_3` nếu đã tồn tại để tuyệt đối không ghi đè lần chạy trước)*
+- **Giai đoạn 1.5 (nếu chọn làm mịn da)**: `/duongdan/TenFolder_retouch_smoothskin/` → chứa `anh1_retouch_smoothskin.jpg`, `anh2_retouch_smoothskin.jpg`...
+- **Giai đoạn 2**: `/duongdan/TenFolder_retouch_<kichthuoc>/` *(hoặc `TenFolder_retouch_smoothskin_<kichthuoc>/` nếu đã chạy GĐ1.5)*
+- **Giai đoạn 3 (khi được yêu cầu)**: `/duongdan/<TenFolder_da_crop>_sheet_<khogiay>/` *(tự tăng `_2`, `_3` nếu đã tồn tại để tuyệt đối không ghi đè lần chạy trước)*
 
 > **Lưu ý khi người dùng kéo ảnh trực tiếp vào khung chat (`.user_uploaded/`)**: Antigravity không truyền đường dẫn thư mục thật và tên file gốc của ảnh đính kèm. Hãy nhắc nhẹ người dùng nên copy đường dẫn Finder (`Option + Cmd + C`) dán vào chat để xuất ngang hàng đúng tên gốc trên máy; không âm thầm lưu kết quả vào `.user_uploaded/` mà không báo rõ.
 
-## 3. Quy trình tương tác bắt buộc (GĐ1 → Duyệt → GĐ2 → Tuỳ chọn GĐ3)
+## 3. Quy trình tương tác bắt buộc (GĐ1 → Duyệt → GĐ1.5 Smoothskin → GĐ2 Crop → Tuỳ chọn GĐ3)
 
 ### Kích hoạt tự động bằng đường dẫn (Auto-Trigger)
 Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 1 folder ảnh** (hoặc đính kèm ảnh mà không kèm yêu cầu khác), **tự động hiểu ngay là yêu cầu xử lý ảnh thẻ** mà không cần người dùng phải gõ lệnh mở đầu:
 - Đường dẫn file/folder gốc thông thường → **tự động kích hoạt Giai đoạn 1 (`idphoto-retouch`)** và hỏi ngay cấu hình GĐ1.
-- Đường dẫn đã có hậu tố `_retouch` (VD: `tengoc_retouch.jpg` hoặc `TenFolder_retouch/`) → **tự động hiểu là chuyển sang Giai đoạn 2 (`idphoto-crop`)** và hỏi ngay kích thước cần crop.
-- Đường dẫn đã có hậu tố `_retouch_<kichthuoc>` (VD: `tengoc_retouch_3x4.jpg`) → **tự động hỏi xếp khổ giấy in Giai đoạn 3 (`idphoto-print-sheet`)**.
+- Đường dẫn đã có hậu tố `_retouch` (VD: `tengoc_retouch.jpg` hoặc `TenFolder_retouch/`, chưa có `_smoothskin`) → **tự động chạy preview GĐ1.5 (`idphoto_smoothskin`)** để chọn làm mịn da (hoặc chọn `Không` để chuyển thẳng GĐ2 `idphoto-crop`).
+- Đường dẫn đã có hậu tố `_retouch_smoothskin` (VD: `tengoc_retouch_smoothskin.jpg` hoặc `TenFolder_retouch_smoothskin/`) → **tự động hiểu là chuyển sang Giai đoạn 2 (`idphoto-crop`)** và hỏi ngay kích thước cần crop.
+- Đường dẫn đã có hậu tố `_retouch_<kichthuoc>` hoặc `_retouch_smoothskin_<kichthuoc>` (VD: `tengoc_retouch_3x4.jpg`, `tengoc_retouch_smoothskin_3x4.jpg`) → **tự động hỏi xếp khổ giấy in Giai đoạn 3 (`idphoto-print-sheet`)**.
+
+### Nguyên tắc bảo toàn khung rộng ở Giai đoạn 1 (Anti-Crop Lock)
+- **Tuyệt đối KHÔNG crop hay zoom cận khung mặt ở Giai đoạn 1 (`idphoto-retouch`)**: Giữ nguyên 100% khoảng trống đỉnh đầu, toàn bộ vai/thân trên và độ rộng khung hình gốc để người dùng linh hoạt chuyển đổi sang mọi kích thước ảnh thẻ ở GĐ2 (`2x3`, `3x4`, `4x6`, `3.5x4.5`, `5x5`...).
+- Trong `finalize_retouch.py`, tuyệt đối không dùng `center-crop` khi ảnh AI hơi lệch tỉ lệ: tự mở rộng nền mượt (trên/trái/phải nếu mép là nền trơn), hoặc giữ nguyên toàn bộ khung hình AI kèm cảnh báo.
 
 ### Trước khi chạy Giai đoạn 1 (Retouch)
 **LUÔN hỏi gộp 1 lần** (dùng `ask_question` hoặc tóm tắt rõ ràng nếu user chưa cung cấp đủ) các thông số sau trước khi chỉnh sửa bất kỳ ảnh nào:
@@ -72,10 +81,13 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
    - **Chuẩn Studio** *(Mặc định)* (da sáng mịn trắng hồng nhẹ, mờ ~65–75% khuyết điểm & bọng mắt, làm mềm ~45–50% nếp nhăn gắt, tươi môi nhẹ, dọn tóc con & đều nhẹ chân tóc)
    - **Kỹ lưỡng** (chuẩn làm đẹp tiệm ảnh VN cho hồ sơ/CV: da sáng mịn trắng hồng rõ rệt mặt & cổ, làm sạch 85–95% nám/tàn nhang/đốm nâu, giảm ~75–85% bọng mắt & mềm ~60–70% nếp nhăn nhưng vẫn giữ 100% nhận diện và kết cấu da thật)
 
-### Sau khi hoàn tất Giai đoạn 1 — Điểm dừng duyệt bắt buộc
-- **DỪNG LẠI** sau khi xuất xong file/folder `*_retouch`.
+### Sau khi hoàn tất Giai đoạn 1 — Điểm dừng duyệt & Giai đoạn 1.5 (`idphoto_smoothskin`)
+- **DỪNG LẠI** sau khi xuất xong file/folder `*_retouch` (đã đối chiếu đảm bảo **không bị crop/zoom** so với ảnh gốc).
 - Hiển thị link các file `*_retouch.jpg` để người dùng xem và duyệt chất lượng (hoặc yêu cầu retouch lại nếu chưa ưng).
-- Hỏi người dùng chọn **1 hoặc nhiều kích thước crop** để chuyển sang Giai đoạn 2.
+- Sau khi người dùng duyệt GĐ1, chạy ngay **GĐ1.5 (`idphoto_smoothskin`)** để tạo ảnh preview 2×2 zoom cận mặt 4 mức (**Không / Nhẹ / Vừa / Mạnh**) bằng script `smooth_skin.py` cho người dùng nhìn thực tế và chọn:
+  - Nếu chọn `Nhẹ` / `Vừa` / `Mạnh` → xuất `tengoc_retouch_smoothskin.jpg` (hoặc `TenFolder_retouch_smoothskin/`) và **dùng chính file/folder này** sang GĐ2 (`idphoto-crop`) & GĐ3 (`idphoto-print-sheet`).
+  - Nếu chọn `Không` → không tạo thêm file, dùng nguyên `*_retouch` sang GĐ2 (`idphoto-crop`).
+- Sau đó hỏi người dùng chọn **1 hoặc nhiều kích thước crop** để chạy Giai đoạn 2.
 
 ### Sau khi hoàn tất Giai đoạn 2 (Crop)
 - Xác minh trực quan ảnh đã crop và báo cáo thông số (`px`, `cm`, `DPI`, `sRGB`).
@@ -107,6 +119,7 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
 
 ## 7. Skills chuyên biệt của dự án
 Luôn đọc và áp dụng đúng skill tương ứng trong `.agents/skills/`:
-- **Giai đoạn 1 (Retouch + Phông + Áo)**: `idphoto-retouch`
+- **Giai đoạn 1 (Retouch + Phông + Áo — tuyệt đối không crop)**: `idphoto-retouch`
+- **Giai đoạn 1.5 (Làm mịn da chuẩn studio kèm preview 2×2 4 mức)**: `idphoto_smoothskin`
 - **Giai đoạn 2 (Crop ảnh thẻ theo cm & DPI)**: `idphoto-crop`
 - **Giai đoạn 3 (Xếp khổ giấy in nền `#CCCCCC`)**: `idphoto-print-sheet`
