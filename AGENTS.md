@@ -6,13 +6,24 @@ description: Quy tắc bắt buộc cho dự án xử lý ảnh thẻ IDPhoto_En
 
 Tất cả các tác vụ xử lý ảnh trong dự án này **bắt buộc** tuân thủ các quy tắc dưới đây.
 
-## 1. Quy chuẩn màu sắc & chất lượng file
-- **Hệ màu sRGB bắt buộc**: Mọi ảnh đầu vào phải được kiểm tra và chuyển sang hệ màu **sRGB** (kèm áp dụng đúng hướng xoay EXIF) trước khi xử lý nếu ảnh gốc chưa ở sRGB (ví dụ: Display P3, Adobe RGB, CMYK, Grayscale...).
-- **Định dạng xuất chuẩn in**: Mọi file kết quả ở tất cả các giai đoạn đều xuất sang định dạng **`.jpg`** với thông số bắt buộc:
-  - `quality=100`
-  - `subsampling=0` (4:4:4, không nén suy giảm màu)
-  - Nhúng đầy đủ **sRGB ICC Profile**
-  - Gắn đúng metadata **DPI** theo bảng kích thước ở Mục 4
+## 1. Quy chuẩn màu sắc, chất lượng xuất & tương thích đa nền tảng
+- **Chuẩn hóa không gian màu sang `sRGB`:**
+  - Mọi ảnh đầu vào ở bất kỳ không gian màu nào (`Display P3`, `Adobe RGB`, `CMYK`, `LAB`, `Grayscale`, `16-bit`...) đều phải được chuyển đổi sang **`sRGB` (RGB 8-bit)** bằng ICC profile thực sự với chế độ **Relative Colorimetric + Black Point Compensation (BPC)** (kèm áp dụng đúng hướng xoay EXIF) trước khi xử lý hoặc xuất file; **không** chỉ gọi `.convert("RGB")` bỏ qua ICC gốc.
+  - Mọi ảnh hoặc sheet xuất ra ở tất cả các giai đoạn đều bắt buộc **nhúng ICC profile `sRGB`** (`icc_profile`) để đảm bảo hiển thị và in đúng màu.
+  - Xử lý các trường hợp biên:
+    - Ảnh RGB/Grayscale không gắn ICC (untagged): mặc định coi là `sRGB` (không biến đổi màu thừa) và nhúng ICC `sRGB` khi lưu.
+    - Ảnh CMYK không gắn ICC: chuyển sang `sRGB` qua profile CMYK hệ thống (macOS ColorSync / Windows RSWOP), chỉ fallback `convert("RGB")` kèm cảnh báo nếu không có/lỗi.
+    - Ảnh có kênh trong suốt (`RGBA`, `LA`, `P` có alpha): chuyển đổi màu sang `sRGB` trước rồi ghép lên nền trắng (`#FFFFFF`).
+    - Nếu ICC profile gốc bị hỏng hoặc không tương thích: fallback sang chuyển đổi mặc định và in cảnh báo (không dừng cả lô).
+  - Các script Python trong dự án ưu tiên dùng chung module `.agents/lib/color_srgb.py` (tích hợp fast-path bỏ qua chuyển đổi thừa khi ảnh RGB đã mang đúng ICC `sRGB` của pipeline).
+  - **Không chạy bước kiểm tra ICC thủ công rời rạc**: Việc chuẩn hóa ICC → `sRGB` và nhúng `sRGB ICC` đầu ra đã được các script xử lý tự động 1 lần qua `.agents/lib/color_srgb.py`. **Tuyệt đối không** tốn thêm lệnh/lượt chạy `python3 -c`, `sips`, `exiftool`... trước hoặc sau script chỉ để soi ICC — chỉ đọc log/JSON của script.
+- **Chất lượng xuất JPEG mặc định là `quality=100`:**
+  - Mọi ảnh hoặc sheet JPEG xuất ra ở tất cả các giai đoạn (GĐ1 Retouch, GĐ2 Crop, GĐ3 Print Sheet) bắt buộc sử dụng **`quality=100`**, chroma subsampling **`4:4:4` (`subsampling=0`)** và định dạng **Baseline JPEG (`progressive=False`)** để đảm bảo chất lượng in cao nhất và tương thích tối đa với mọi máy rọi/máy in lab.
+  - Chỉ được dùng mức `quality` khác `100` khi người dùng yêu cầu rõ.
+  - Gắn đúng metadata **DPI** theo bảng kích thước ở Mục 4 (GĐ2) và Mục 5 (GĐ3).
+- **Tương thích đa nền tảng (`macOS` & `Windows`) & lọc file rác hệ thống:**
+  - Mọi script quét thư mục bắt buộc **bỏ qua file/thư mục ẩn và file rác hệ thống** (tên bắt đầu bằng `.` kể cả AppleDouble `._*` trên macOS/USB exFAT, cùng `Thumbs.db`, `desktop.ini`, `.DS_Store`).
+  - Mọi script Python trong dự án bắt buộc cấu hình UTF-8 cho `stdout`/`stderr`, dùng `pathlib.Path` (không hardcode dấu `/` hoặc `\`), đặt `Image.MAX_IMAGE_PIXELS = None` cho ảnh độ phân giải lớn, và luôn ưu tiên chạy bằng `.venv` của dự án (dùng chung module `.agents/lib/image_io.py`).
 - **Bảo toàn file gốc**: Tuyệt đối **không bao giờ** ghi đè, xoá hoặc chỉnh sửa trực tiếp lên file/folder đầu vào.
 
 ## 2. Cấu trúc Input / Output & Quy tắc đặt tên

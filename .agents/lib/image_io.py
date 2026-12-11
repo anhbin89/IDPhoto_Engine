@@ -1,14 +1,14 @@
 """
-Module dùng chung cho các script xử lý ảnh trong dự án Ráp Ảnh In (.agent/lib/image_io.py):
-- Chuẩn hóa UTF-8 trên Windows CMD/PowerShell & luôn ưu tiên môi trường ảo `.venv` của dự án.
+Module dùng chung cho các script xử lý ảnh trong dự án IDPhoto_Engine (.agents/lib/image_io.py):
+- Chuẩn hóa UTF-8 cho stdout/stderr trên Windows CMD/PowerShell & luôn ưu tiên `.venv` của dự án.
 - Lọc file/thư mục ẩn và file rác hệ thống (macOS `._*`, `.DS_Store`, Windows `Thumbs.db`, `desktop.ini`).
 - Đọc thống nhất mọi định dạng ảnh (.psd, .psb, .heic, .heif, .tif, .tiff, .png, .jpg, .jpeg, .jfif, .webp, .bmp, .gif)
   kèm EXIF orientation, DPI gốc, ICC profile thực và chuẩn hóa sang sRGB qua `color_srgb.py`.
-- Tiện ích chung: phân tích kích thước `cm` (`parse_size_cm`), quy đổi pixel 300 DPI (`cm_to_px`),
-  và lập tên file `.jpg` chống trùng stem khác đuôi (`plan_directory_outputs`).
+- Tiện ích chung: phân tích kích thước `cm` (`parse_size_cm`), quy đổi pixel (`cm_to_px`),
+  quét thư mục đệ quy an toàn (`collect_images_recursive`), và tạo đường dẫn ngang hàng chống ghi đè.
 
 Lưu ý: Top-level chỉ import thư viện chuẩn Python để các script gọi `ensure_venv()` an toàn
-trước khi nạp Pillow / psd-tools / pillow-heif.
+trước khi nạp Pillow / psd-tools / pillow-heif / numpy.
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ def ensure_venv(script_path: Path | str, project_root: Path | None = None) -> No
     configure_utf8_io()
     script_resolved = Path(script_path).resolve()
     if project_root is None:
-        # .agent/lib/image_io.py -> gốc dự án là 2 cấp phía trên (.agent -> root)
+        # .agents/lib/image_io.py -> gốc dự án là 2 cấp phía trên (.agents -> root)
         project_root = Path(__file__).resolve().parents[2]
     else:
         project_root = Path(project_root).resolve()
@@ -122,13 +122,13 @@ def ensure_venv(script_path: Path | str, project_root: Path | None = None) -> No
     req_path = project_root / "requirements.txt"
     if os.name == "nt":
         hint = (
-            f"Hãy chạy đúp file setup_windows.bat hoặc chạy lệnh:\n"
+            f"Hãy chạy lệnh sau để cài đặt môi trường ảo:\n"
             f'  python -m venv "{venv_dir}"\n'
             f'  "{venv_dir / "Scripts" / "pip.exe"}" install -r "{req_path}"'
         )
     else:
         hint = (
-            f"Hãy chạy đúp file setup_mac.command hoặc chạy lệnh:\n"
+            f"Hãy chạy lệnh sau để cài đặt môi trường ảo:\n"
             f'  python3 -m venv "{venv_dir}"\n'
             f'  "{venv_dir / "bin" / "pip"}" install -r "{req_path}"'
         )
@@ -138,7 +138,7 @@ def ensure_venv(script_path: Path | str, project_root: Path | None = None) -> No
 
 def init_image_backends() -> tuple[bool, bool]:
     """
-    Khởi tạo Pillow (tắt giới hạn DecompressionBomb cho ảnh khổ lớn),
+    Khởi tạo Pillow (tắt giới hạn DecompressionBomb cho ảnh độ phân giải lớn),
     đăng ký pillow-heif và kiểm tra psd-tools.
     Trả về `(heif_available, psd_available)`.
     """
@@ -184,6 +184,38 @@ def is_supported_image(path: Path) -> bool:
     if not path.is_file() or is_ignored_entry(path.name):
         return False
     return path.suffix.lower() in SUPPORTED_EXTS
+
+
+def collect_images_recursive(input_path: Path) -> list[Path]:
+    """
+    Thu thập danh sách ảnh hợp lệ từ 1 file đơn hoặc quét đệ quy 1 thư mục,
+    tự động bỏ qua cả thư mục ẩn lẫn file rác hệ thống (`.*`, `._*`, `Thumbs.db`, `desktop.ini`, `.DS_Store`).
+    """
+    input_path = Path(input_path)
+    if input_path.is_file():
+        if is_ignored_entry(input_path.name):
+            raise ValueError(f"File đầu vào là file ẩn/rác hệ thống: {input_path.name}")
+        if input_path.suffix.lower() not in SUPPORTED_EXTS:
+            raise ValueError(f"Định dạng file không được hỗ trợ: {input_path.suffix}")
+        return [input_path]
+
+    if input_path.is_dir():
+        files: list[Path] = []
+        for dirpath, dirnames, filenames in os.walk(input_path):
+            # Lọc thư mục ẩn ngay tại chỗ để os.walk không chui vào (vd .Spotlight-V100, .git, .Trashes)
+            dirnames[:] = sorted(d for d in dirnames if not is_ignored_entry(d))
+            base = Path(dirpath)
+            for fname in sorted(filenames):
+                if is_ignored_entry(fname):
+                    continue
+                p = base / fname
+                if p.suffix.lower() in SUPPORTED_EXTS and p.is_file():
+                    files.append(p)
+        if not files:
+            raise ValueError(f"Không tìm thấy ảnh hợp lệ trong thư mục: {input_path}")
+        return files
+
+    raise FileNotFoundError(f"Đường dẫn đầu vào không tồn tại: {input_path}")
 
 
 def cm_to_px(cm: float, dpi: int = DPI_DEFAULT) -> int:
@@ -405,13 +437,18 @@ def load_image_raw_with_meta(
         icc_bytes = extract_icc_profile(opened)
 
         exif_obj = None
+        orientation = 1
         try:
             exif_obj = opened.getexif()
+            if exif_obj:
+                orientation = int(exif_obj.get(ORIENTATION_TAG, 1) or 1)
         except Exception:
             exif_obj = None
 
         img = ImageOps.exif_transpose(opened)
         img.load()
+        if orientation in (5, 6, 7, 8):
+            dpi = (dpi[1], dpi[0])
         exif_bytes = sanitize_exif(exif_obj)
         return img.copy(), icc_bytes, dpi, exif_bytes
 

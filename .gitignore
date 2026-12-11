@@ -1,0 +1,12 @@
+# Python virtual environment & bytecode
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Temporary staging & OS junk
+.tmp_staging/
+.DS_Store
+._*
+Thumbs.db
+desktop.ini

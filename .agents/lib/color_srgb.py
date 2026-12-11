@@ -1,13 +1,16 @@
 """
-Module dùng chung cho chuẩn hóa không gian màu sang sRGB (RGB 8-bit) trong dự án Ráp Ảnh In.
+Module dùng chung cho chuẩn hóa không gian màu sang sRGB (RGB 8-bit)
+và xuất JPEG chuẩn in trong dự án IDPhoto_Engine (.agents/lib/color_srgb.py).
 
 Quy chuẩn áp dụng thống nhất:
 - Chuyển đổi bằng ICC profile thực sự với Relative Colorimetric + Black Point Compensation (BPC).
-- Ảnh RGB/Grayscale không gắn ICC (untagged): mặc định coi là sRGB, không biến đổi màu thừa.
+- Fast-path: nếu ảnh đã ở mode RGB 8-bit và mang đúng ICC sRGB chuẩn của pipeline, bỏ qua chuyển đổi lại thừa.
+- Ảnh RGB/Grayscale không gắn ICC (untagged): mặc định coi là sRGB, không biến đổi màu thừa, nhúng ICC sRGB khi lưu.
 - Ảnh CMYK không gắn ICC: chuyển qua profile CMYK hệ thống (macOS ColorSync / Windows RSWOP) trước khi fallback.
 - Ảnh có kênh trong suốt (RGBA, LA, P có transparency): chuyển đổi màu sang sRGB trước rồi ghép nền trắng (#FFFFFF).
-- ICC profile gốc hỏng/không tương thích: fallback sang chuyển đổi mặc định kèm thông báo cảnh báo.
-- Mọi file ảnh/sheet xuất ra bắt buộc nhúng ICC profile sRGB (`SRGB_ICC_BYTES`).
+- ICC profile gốc hỏng/không tương thích: fallback sang chuyển đổi mặc định kèm thông báo cảnh báo (không dừng lô).
+- Mọi file ảnh/sheet JPEG xuất ra bắt buộc nhúng ICC profile sRGB (`SRGB_ICC_BYTES`),
+  Baseline JPEG (`progressive=False`), `quality=100`, chroma subsampling 4:4:4 (`subsampling=0`).
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ from pathlib import Path
 from PIL import Image, ImageCms
 
 WHITE = (255, 255, 255)
-GRAY = (204, 204, 204)  # #CCCCCC (nền sheet xám nhạt tiết kiệm mực, tách bạch nền trắng)
+GRAY = (204, 204, 204)  # #CCCCCC (nền print sheet xám trung tính tách bạch mép ảnh thẻ phông trắng)
 
 SRGB_PROFILE = ImageCms.createProfile("sRGB")
 SRGB_ICC_BYTES = ImageCms.ImageCmsProfile(SRGB_PROFILE).tobytes()
@@ -66,6 +69,30 @@ def extract_icc_profile(img: Image.Image) -> bytes | None:
     if isinstance(raw, (bytes, bytearray)) and raw:
         return bytes(raw)
     return None
+
+
+def is_pipeline_srgb_icc(icc_bytes: bytes | None) -> bool:
+    """
+    Kiểm tra nhanh (O(1), không cần parse ICC) xem bytes có đúng ICC sRGB chuẩn
+    do pipeline tạo ra hay không (bỏ qua 12 byte timestamp ở offset [24:36] của ICC header).
+    """
+    if not icc_bytes or len(icc_bytes) != len(SRGB_ICC_BYTES):
+        return False
+    return icc_bytes[:24] == SRGB_ICC_BYTES[:24] and icc_bytes[36:] == SRGB_ICC_BYTES[36:]
+
+
+def describe_icc_profile(icc_bytes: bytes | None) -> str:
+    """Đọc tên mô tả ngắn gọn của ICC profile (chỉ dùng cho log khi cần)."""
+    if not icc_bytes:
+        return "Untagged (assumed sRGB)"
+    if is_pipeline_srgb_icc(icc_bytes):
+        return "sRGB"
+    try:
+        prof = ImageCms.ImageCmsProfile(io.BytesIO(icc_bytes))
+        desc = ImageCms.getProfileDescription(prof)
+        return (desc or "Unknown ICC").strip()
+    except Exception:
+        return "Invalid/Unknown ICC"
 
 
 def normalize_bit_depth(img: Image.Image) -> Image.Image:
@@ -137,22 +164,26 @@ def convert_to_srgb_rgb(
     rgb: Image.Image | None = None
 
     if icc_bytes:
-        try:
-            in_profile = ImageCms.ImageCmsProfile(io.BytesIO(icc_bytes))
-            rgb = ImageCms.profileToProfile(
-                working,
-                in_profile,
-                SRGB_PROFILE,
-                renderingIntent=RENDERING_INTENT,
-                outputMode="RGB",
-                flags=CMS_FLAGS,
-            )
-        except Exception as exc:
-            warning = (
-                f"ICC profile gốc bị lỗi hoặc không tương thích ({exc}), "
-                "đã fallback sang chuyển đổi mặc định."
-            )
-            rgb = None
+        # Fast-path an toàn tuyệt đối cho ảnh RGB đã mang đúng ICC sRGB của pipeline
+        if working.mode == "RGB" and is_pipeline_srgb_icc(icc_bytes):
+            rgb = working
+        else:
+            try:
+                in_profile = ImageCms.ImageCmsProfile(io.BytesIO(icc_bytes))
+                rgb = ImageCms.profileToProfile(
+                    working,
+                    in_profile,
+                    SRGB_PROFILE,
+                    renderingIntent=RENDERING_INTENT,
+                    outputMode="RGB",
+                    flags=CMS_FLAGS,
+                )
+            except Exception as exc:
+                warning = (
+                    f"ICC profile gốc bị lỗi hoặc không tương thích ({exc}), "
+                    "đã fallback sang chuyển đổi mặc định."
+                )
+                rgb = None
 
     if rgb is None:
         if working.mode == "CMYK":
@@ -206,3 +237,32 @@ def convert_to_srgb_rgb(
         return bg, warning
 
     return rgb, warning
+
+
+def save_jpeg_srgb(
+    img: Image.Image,
+    out_path: Path,
+    dpi: tuple[int, int] = (300, 300),
+    quality: int = 100,
+    exif: bytes | None = None,
+) -> None:
+    """
+    Lưu ảnh JPEG chuẩn in IDPhoto_Engine:
+    - Baseline JPEG (`progressive=False`)
+    - Chroma subsampling 4:4:4 (`subsampling=0`)
+    - `quality=100` mặc định (chỉ đổi khi người dùng yêu cầu rõ)
+    - Bắt buộc nhúng ICC profile `sRGB` và metadata `dpi`.
+    """
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    save_kwargs: dict = {
+        "format": "JPEG",
+        "quality": int(quality),
+        "subsampling": 0,
+        "progressive": False,
+        "dpi": (int(dpi[0]), int(dpi[1])),
+        "icc_profile": SRGB_ICC_BYTES,
+    }
+    if exif:
+        save_kwargs["exif"] = exif
+    img.save(out_path, **save_kwargs)

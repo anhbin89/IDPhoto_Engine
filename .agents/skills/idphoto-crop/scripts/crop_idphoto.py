@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
 Stage 2 Crop Script for IDPhoto_Engine.
-- Crops Stage 1 retouched image(s) (single file or folder) to one or multiple ID photo sizes in cm.
+- Uses shared .agents/lib/image_io.py & color_srgb.py (.venv, UTF-8, MAX_IMAGE_PIXELS=None).
+- Crops Stage 1 retouched image(s) (single file or folder, recursively skipping hidden/system junk)
+  to one or multiple ID photo sizes in cm.
 - Enforces exact DPI & biometric framing rules:
     * 5x5     -> 5.08 x 5.08 cm @ 300 DPI (600 x 600 px) — US Visa
     * 3.5x4.5 -> 3.50 x 4.50 cm @ 600 DPI (827 x 1063 px) — EU / Schengen Visa (Visafoto standard:
@@ -9,32 +11,36 @@ Stage 2 Crop Script for IDPhoto_Engine.
     * 2x3, 3x4, 4x6, custom RxC -> 600 DPI
 - Supports eye-level roll straightening (--left-eye / --right-eye or --rotate-deg).
 - Supports temporary biometric verification grid overlay (--verify-grid) for exact mm visual check.
-- Ensures sRGB ICC profile, JPEG quality=100, subsampling=0 (4:4:4).
+- Outputs Baseline JPEG (progressive=False, quality=100, subsampling=0) with embedded sRGB ICC & DPI.
 """
 
+from __future__ import annotations
+
 import argparse
-import io
 import json
 import math
-import os
 import re
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from PIL import Image, ImageCms, ImageDraw, ImageOps
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_LIB_DIR = _SCRIPT_DIR.parents[2] / "lib"
+if str(_LIB_DIR) not in sys.path:
+    sys.path.insert(0, str(_LIB_DIR))
 
-MACOS_SRGB_PROFILE = "/System/Library/ColorSync/Profiles/sRGB Profile.icc"
+from image_io import (  # noqa: E402
+    collect_images_recursive,
+    ensure_venv,
+    init_image_backends,
+    load_image_srgb,
+)
 
-SUPPORTED_EXTS = {
-    ".jpg",
-    ".jpeg",
-    ".png",
-    ".webp",
-    ".tif",
-    ".tiff",
-    ".bmp",
-}
+ensure_venv(__file__, project_root=_SCRIPT_DIR.parents[3])
+init_image_backends()
+
+from PIL import Image, ImageDraw  # noqa: E402
+from color_srgb import save_jpeg_srgb  # noqa: E402
 
 # Built-in size definitions:
 # token -> (width_cm, height_cm, default_dpi, default_head_ratio, default_top_margin)
@@ -47,41 +53,6 @@ PRESET_SIZES: Dict[str, Tuple[float, float, int, float, float]] = {
     # US Visa (2x2 inch @ 300 DPI): ~60% head height, ~10% top margin
     "5x5": (5.08, 5.08, 300, 0.60, 0.10),
 }
-
-
-def get_srgb_profile_bytes() -> bytes:
-    if os.path.exists(MACOS_SRGB_PROFILE):
-        with open(MACOS_SRGB_PROFILE, "rb") as f:
-            return f.read()
-    profile = ImageCms.createProfile("sRGB")
-    return ImageCms.ImageCmsProfile(profile).tobytes()
-
-
-def ensure_srgb(img: Image.Image, srgb_bytes: bytes) -> Image.Image:
-    icc_bytes = img.info.get("icc_profile")
-    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
-        rgba = img.convert("RGBA")
-        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-        img = Image.alpha_composite(bg, rgba).convert("RGB")
-    dst_prof = ImageCms.ImageCmsProfile(io.BytesIO(srgb_bytes))
-    if icc_bytes:
-        try:
-            src_prof = ImageCms.ImageCmsProfile(io.BytesIO(icc_bytes))
-            desc = (ImageCms.getProfileDescription(src_prof) or "").lower()
-            if "srgb" in desc and img.mode == "RGB":
-                return img
-            if img.mode not in ("RGB", "CMYK", "L", "LAB"):
-                img = img.convert("RGB")
-            return ImageCms.profileToProfile(
-                img,
-                src_prof,
-                dst_prof,
-                renderingIntent=ImageCms.Intent.PERCEPTUAL,
-                outputMode="RGB",
-            )
-        except Exception:
-            pass
-    return img.convert("RGB")
 
 
 def parse_size_spec(token: str, dpi_override: Optional[int] = None) -> dict:
@@ -190,7 +161,6 @@ def apply_roll_straightening(
     rotated = img.rotate(angle, resample=Image.Resampling.BICUBIC, expand=False, fillcolor=bg_color)
     cx0, cy0 = img_w / 2.0, img_h / 2.0
 
-    # Transform normalized landmarks into rotated coordinate frame
     new_center_x = center_x
     new_head_top = head_top
     new_chin_y = chin_y
@@ -356,7 +326,15 @@ def crop_with_optional_pad(
     return canvas.crop(box), True
 
 
-def draw_dashed_hline(draw: ImageDraw.ImageDraw, y: int, width: int, color: Tuple[int, int, int], dash: int = 12, gap: int = 8, line_w: int = 2) -> None:
+def draw_dashed_hline(
+    draw: ImageDraw.ImageDraw,
+    y: int,
+    width: int,
+    color: Tuple[int, int, int],
+    dash: int = 12,
+    gap: int = 8,
+    line_w: int = 2,
+) -> None:
     x = 0
     while x < width:
         draw.line([(x, y), (min(width, x + dash), y)], fill=color, width=line_w)
@@ -378,10 +356,9 @@ def save_verify_grid(
     w_mm = spec["width_cm"] * 10.0
     px_per_mm_y = h / h_mm
 
-    # Millimeter ticks on left and right margins
     for mm in range(1, int(math.floor(h_mm)) + 1):
         y = round(mm * px_per_mm_y)
-        is_major = (mm % 5 == 0)
+        is_major = mm % 5 == 0
         tick_len = 22 if is_major else 10
         color = (120, 120, 120) if is_major else (170, 170, 170)
         draw.line([(0, y), (tick_len, y)], fill=color, width=2 if is_major else 1)
@@ -389,12 +366,10 @@ def save_verify_grid(
         if is_major:
             draw.text((tick_len + 4, max(0, y - 6)), f"{mm}mm", fill=(90, 90, 90))
 
-    # Vertical centerline (50% width)
     cx = round(w / 2.0)
     draw.line([(cx, 0), (cx, h)], fill=(220, 0, 180), width=2)
     draw.text((cx + 6, 8), f"CENTER {w_mm/2:.1f}mm", fill=(200, 0, 160))
 
-    # Target top-of-hair line & chin line
     top_mm = top_margin_ratio * h_mm
     head_mm = head_ratio * h_mm
     chin_mm = top_mm + head_mm
@@ -407,9 +382,7 @@ def save_verify_grid(
     draw.line([(0, y_chin), (w, y_chin)], fill=(0, 180, 0), width=3)
     draw.text((32, min(h - 18, y_chin + 4)), f"CHIN {chin_mm:.1f}mm (head {head_mm:.1f}mm)", fill=(0, 140, 0))
 
-    # Preset-specific biometric tolerance bands
     if spec["label"] == "3.5x4.5":
-        # Schengen valid head height band: 32mm to 36mm measured from top_mm
         y_min = round((top_mm + 32.0) * px_per_mm_y)
         y_max = round((top_mm + 36.0) * px_per_mm_y)
         draw_dashed_hline(draw, y_min, w, (0, 140, 220))
@@ -417,15 +390,13 @@ def save_verify_grid(
         draw_dashed_hline(draw, y_max, w, (0, 140, 220))
         draw.text((w - 150, min(h - 16, y_max + 4)), "EU max 36mm", fill=(0, 110, 190))
     elif spec["label"] == "5x5":
-        # US Visa eye height band: 56% to 69% from bottom (31% to 44% from top)
         y_eye_hi = round(0.31 * h)
         y_eye_lo = round(0.44 * h)
         draw_dashed_hline(draw, y_eye_hi, w, (0, 140, 220))
         draw_dashed_hline(draw, y_eye_lo, w, (0, 140, 220))
         draw.text((w - 145, max(2, y_eye_hi - 15)), "US eye band", fill=(0, 110, 190))
 
-    grid_out_path.parent.mkdir(parents=True, exist_ok=True)
-    overlay.save(grid_out_path, format="JPEG", quality=92)
+    save_jpeg_srgb(overlay, grid_out_path, dpi=(spec["dpi"], spec["dpi"]), quality=92)
 
 
 def resolve_output_path(
@@ -448,23 +419,6 @@ def resolve_output_path(
     return out_folder / rel.parent / out_name
 
 
-def collect_images(input_path: Path) -> List[Path]:
-    if input_path.is_file():
-        if input_path.suffix.lower() not in SUPPORTED_EXTS:
-            raise ValueError(f"Unsupported file extension: {input_path.suffix}")
-        return [input_path]
-    if input_path.is_dir():
-        files = [
-            p
-            for p in sorted(input_path.rglob("*"))
-            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in SUPPORTED_EXTS
-        ]
-        if not files:
-            raise ValueError(f"No supported images found in folder: {input_path}")
-        return files
-    raise FileNotFoundError(f"Input path does not exist: {input_path}")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description="Crop ID photo(s) to exact cm & DPI specs.")
     parser.add_argument("--input", required=True, help="Stage 1 retouched image file or folder.")
@@ -475,6 +429,12 @@ def main() -> None:
         help="One or more sizes: 2x3, 3x4, 4x6, 3.5x4.5, 5x5, or custom RxC in cm.",
     )
     parser.add_argument("--dpi", type=int, default=None, help="Optional DPI override.")
+    parser.add_argument(
+        "--quality",
+        type=int,
+        default=100,
+        help="JPEG quality (default: 100; only change if user explicitly requests).",
+    )
     parser.add_argument("--center-x", type=float, default=0.50, help="Normalized face center X (0..1).")
     parser.add_argument("--head-top", type=float, default=None, help="Normalized top-of-hair Y (0..1).")
     parser.add_argument("--chin-y", type=float, default=None, help="Normalized bottom-of-chin Y (0..1).")
@@ -547,14 +507,16 @@ def main() -> None:
     left_eye = parse_point(args.left_eye) if args.left_eye else None
     right_eye = parse_point(args.right_eye) if args.right_eye else None
 
-    srgb_bytes = get_srgb_profile_bytes()
-    images = collect_images(input_path)
+    images = collect_images_recursive(input_path)
     results = []
+    warnings = []
 
     for img_path in images:
-        img = Image.open(img_path)
-        img = ImageOps.exif_transpose(img)
-        img = ensure_srgb(img, srgb_bytes)
+        img, warn = load_image_srgb(img_path)
+        if warn:
+            msg = f"{img_path.name}: {warn}"
+            warnings.append(msg)
+            print(f"[CẢNH BÁO] {msg}", file=sys.stderr)
 
         img, applied_rot, eff_cx, eff_ht, eff_cy = apply_roll_straightening(
             img=img,
@@ -594,40 +556,31 @@ def main() -> None:
             resized = cropped.resize((spec["width_px"], spec["height_px"]), Image.Resampling.LANCZOS)
 
             out_path = resolve_output_path(input_path, img_path, spec["label"], output_dir_override)
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            resized.save(
-                out_path,
-                format="JPEG",
-                quality=100,
-                subsampling=0,
-                icc_profile=srgb_bytes,
-                dpi=(spec["dpi"], spec["dpi"]),
-            )
+            save_jpeg_srgb(resized, out_path, dpi=(spec["dpi"], spec["dpi"]), quality=args.quality)
 
             grid_saved: Optional[str] = None
             if verify_grid_target is not None:
-                if verify_grid_target.suffix.lower() in {".jpg", ".jpeg", ".png"} and len(images) == 1 and len(size_specs) == 1:
+                if (
+                    verify_grid_target.suffix.lower() in {".jpg", ".jpeg", ".png"}
+                    and len(images) == 1
+                    and len(size_specs) == 1
+                ):
                     grid_path = verify_grid_target
                 else:
                     grid_path = verify_grid_target / f"{img_path.stem}_{spec['label']}_grid.jpg"
                 save_verify_grid(resized, spec, h_ratio, t_margin, grid_path)
                 grid_saved = str(grid_path)
 
-            v = Image.open(out_path)
-            v_icc = v.info.get("icc_profile")
-            v_desc = (
-                ImageCms.getProfileDescription(ImageCms.ImageCmsProfile(io.BytesIO(v_icc))).strip()
-                if v_icc
-                else "None"
-            )
             entry = {
                 "source": str(img_path),
                 "output": str(out_path),
                 "size_label": spec["label"],
                 "cm": [spec["width_cm"], spec["height_cm"]],
-                "pixels": list(v.size),
-                "dpi": [round(float(x)) for x in v.info.get("dpi", (spec["dpi"], spec["dpi"]))],
-                "icc_profile": v_desc,
+                "pixels": [spec["width_px"], spec["height_px"]],
+                "dpi": [spec["dpi"], spec["dpi"]],
+                "icc_profile": "sRGB",
+                "format": "JPEG (Baseline, 4:4:4)",
+                "quality": args.quality,
                 "rotation_deg": applied_rot,
                 "target_head_mm": round(h_ratio * spec["height_cm"] * 10.0, 2),
                 "target_top_margin_mm": round(t_margin * spec["height_cm"] * 10.0, 2),
@@ -637,9 +590,17 @@ def main() -> None:
             }
             if grid_saved:
                 entry["verify_grid"] = grid_saved
+            if warn:
+                entry["warning"] = warn
             results.append(entry)
 
-    print(json.dumps({"count": len(results), "outputs": results}, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {"count": len(results), "warnings": warnings, "outputs": results},
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

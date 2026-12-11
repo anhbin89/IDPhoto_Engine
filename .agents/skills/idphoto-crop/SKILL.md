@@ -10,7 +10,7 @@ description: >-
 
 # Stage 2: ID Photo Crop (`idphoto-crop`)
 
-This skill handles **Stage 2** of the IDPhoto_Engine pipeline: framing and cropping approved Stage 1 retouched images (`*_retouch.jpg`) into exact physical `cm` print dimensions with proper DPI, biometric millimeter precision, sRGB ICC, and `quality=100`.
+This skill handles **Stage 2** of the IDPhoto_Engine pipeline: framing and cropping approved Stage 1 retouched images (`*_retouch.jpg`) into exact physical `cm` print dimensions with proper DPI, biometric millimeter precision, sRGB ICC (via shared `.agents/lib/color_srgb.py` & `.agents/lib/image_io.py`, auto `.venv`), and Baseline JPEG (`progressive=False`, `quality=100`, `subsampling=0`).
 
 ## Supported Sizes & Mandatory DPI / Biometric Framing Rules
 
@@ -92,8 +92,7 @@ If `crop_idphoto.py` reports `"framing_warning": true`:
 ## Step 4: Final Visual & Metadata Verification
 
 1. Open the clean cropped output file(s) with `read_file` to visually verify clean framing and zero artifacts.
-2. Confirm from the script's JSON output:
+2. Confirm directly from `crop_idphoto.py`'s JSON output (do **not** run extra standalone ICC check commands — `.agents/lib/color_srgb.py` already enforces sRGB ICC + Baseline JPEG `quality=100`, `subsampling=0`, `progressive=False` in one pass):
    - Exact pixel dimensions match the table (`827×1063 @ 600 DPI` for `3.5x4.5`; `600×600 @ 300 DPI` for `5x5`).
-   - `icc_profile` confirms `sRGB`.
-   - Format is `JPEG` (`quality=100`, `subsampling=0`).
+   - `icc_profile` confirms `sRGB` and format is `JPEG (Baseline, 4:4:4)`.
 3. Present clickable file links + verified spec summary (+ any Schengen compliance warnings if applicable), and offer **Stage 3 (`idphoto-print-sheet`)** on `9x12.7`, `10x15`, `11x15`, `12.7x18`, `15x21` cm (`#CCCCCC` background).

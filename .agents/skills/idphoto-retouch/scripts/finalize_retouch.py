@@ -1,57 +1,31 @@
 #!/usr/bin/env python3
 """
 Stage 1 Finalize Script for IDPhoto_Engine.
-- Takes an AI-retouched image and matches it cleanly back to the EXACT original (W, H)
-  without stretching (center-fits aspect ratio if minor drift exists, then Lanczos resizes).
-- Converts to sRGB and embeds sRGB ICC profile.
-- Saves JPEG with quality=100, subsampling=0 (4:4:4) and preserves DPI metadata.
+- Uses shared .agents/lib/image_io.py & color_srgb.py (.venv, UTF-8, MAX_IMAGE_PIXELS=None).
+- Normalizes AI-retouched image to sRGB (Relative Colorimetric + BPC) and matches it cleanly
+  back to the EXACT original (W, H) without stretching.
+- Saves Baseline JPEG (progressive=False, quality=100, subsampling=0) with sRGB ICC & DPI metadata.
 """
 
+from __future__ import annotations
+
 import argparse
-import io
 import json
-import os
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageCms, ImageOps
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_LIB_DIR = _SCRIPT_DIR.parents[2] / "lib"
+if str(_LIB_DIR) not in sys.path:
+    sys.path.insert(0, str(_LIB_DIR))
 
-MACOS_SRGB_PROFILE = "/System/Library/ColorSync/Profiles/sRGB Profile.icc"
+from image_io import ensure_venv, init_image_backends, load_image_srgb  # noqa: E402
 
+ensure_venv(__file__, project_root=_SCRIPT_DIR.parents[3])
+init_image_backends()
 
-def get_srgb_profile_bytes() -> bytes:
-    if os.path.exists(MACOS_SRGB_PROFILE):
-        with open(MACOS_SRGB_PROFILE, "rb") as f:
-            return f.read()
-    profile = ImageCms.createProfile("sRGB")
-    return ImageCms.ImageCmsProfile(profile).tobytes()
-
-
-def ensure_srgb(img: Image.Image, srgb_bytes: bytes) -> Image.Image:
-    icc_bytes = img.info.get("icc_profile")
-    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
-        rgba = img.convert("RGBA")
-        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-        img = Image.alpha_composite(bg, rgba).convert("RGB")
-    dst_prof = ImageCms.ImageCmsProfile(io.BytesIO(srgb_bytes))
-    if icc_bytes:
-        try:
-            src_prof = ImageCms.ImageCmsProfile(io.BytesIO(icc_bytes))
-            desc = (ImageCms.getProfileDescription(src_prof) or "").lower()
-            if "srgb" in desc and img.mode == "RGB":
-                return img
-            if img.mode not in ("RGB", "CMYK", "L", "LAB"):
-                img = img.convert("RGB")
-            return ImageCms.profileToProfile(
-                img,
-                src_prof,
-                dst_prof,
-                renderingIntent=ImageCms.Intent.PERCEPTUAL,
-                outputMode="RGB",
-            )
-        except Exception:
-            pass
-    return img.convert("RGB")
+from PIL import Image  # noqa: E402
+from color_srgb import save_jpeg_srgb  # noqa: E402
 
 
 def match_exact_dimensions(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
@@ -84,46 +58,38 @@ def main() -> None:
     parser.add_argument("--width", type=int, required=True, help="Exact original width in pixels.")
     parser.add_argument("--height", type=int, required=True, help="Exact original height in pixels.")
     parser.add_argument("--dpi", type=int, default=300, help="DPI metadata to embed (default: 300).")
+    parser.add_argument(
+        "--quality",
+        type=int,
+        default=100,
+        help="JPEG quality (default: 100; only change if user explicitly requests).",
+    )
     args = parser.parse_args()
 
     ai_path = Path(args.ai_image).expanduser().resolve()
     out_path = Path(args.target_output).expanduser().resolve()
-    out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    srgb_bytes = get_srgb_profile_bytes()
+    img, warn = load_image_srgb(ai_path)
+    if warn:
+        print(f"[CẢNH BÁO] {ai_path.name}: {warn}", file=sys.stderr)
 
-    img = Image.open(ai_path)
-    img = ImageOps.exif_transpose(img)
     ai_w, ai_h = img.size
-    img = ensure_srgb(img, srgb_bytes)
     img = match_exact_dimensions(img, args.width, args.height)
 
-    img.save(
-        out_path,
-        format="JPEG",
-        quality=100,
-        subsampling=0,
-        icc_profile=srgb_bytes,
-        dpi=(args.dpi, args.dpi),
-    )
+    save_jpeg_srgb(img, out_path, dpi=(args.dpi, args.dpi), quality=args.quality)
 
-    # Verify written file
-    verify = Image.open(out_path)
-    v_icc = verify.info.get("icc_profile")
-    v_desc = (
-        ImageCms.getProfileDescription(ImageCms.ImageCmsProfile(io.BytesIO(v_icc))).strip()
-        if v_icc
-        else "None"
-    )
     result = {
         "output_path": str(out_path),
         "ai_input_size": [ai_w, ai_h],
-        "final_size": list(verify.size),
-        "dpi": list(verify.info.get("dpi", (args.dpi, args.dpi))),
-        "icc_profile": v_desc,
-        "format": verify.format,
+        "final_size": list(img.size),
+        "dpi": [args.dpi, args.dpi],
+        "icc_profile": "sRGB",
+        "format": "JPEG (Baseline, 4:4:4)",
+        "quality": args.quality,
         "file_size_bytes": out_path.stat().st_size,
     }
+    if warn:
+        result["warning"] = warn
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

@@ -44,12 +44,14 @@ python3 .agents/skills/idphoto-retouch/scripts/prep_srgb.py \
   --work-dir "/Users/anhbin/Pictures/Project/IDPhoto_Engine/.tmp_staging/<job_name>"
 ```
 
-What `prep_srgb.py` does:
-- Discovers all supported images (`.jpg`, `.jpeg`, `.png`, `.webp`, `.tif`, `.tiff`, `.bmp`, `.heic`, `.heif`) recursively for folders.
-- Uses macOS `sips` automatically for `.heic`/`.heif` inputs when Pillow cannot decode directly.
+What `prep_srgb.py` does (using shared `.agents/lib/image_io.py` & `.agents/lib/color_srgb.py`, auto-using `.venv`, UTF-8, `MAX_IMAGE_PIXELS=None`):
+- Discovers all supported images (`.psd`, `.psb`, `.jpg`, `.jpeg`, `.jfif`, `.png`, `.webp`, `.tif`, `.tiff`, `.bmp`, `.gif`, `.heic`, `.heif`) recursively for folders, skipping hidden files/dirs (`.*`, `._*`) and system junk (`.DS_Store`, `Thumbs.db`, `desktop.ini`).
+- Decodes HEIC/HEIF via `pillow-heif` (with macOS `sips` fallback) and PSD/PSB via `psd-tools`.
 - Applies EXIF orientation (`exif_transpose`) so `(width, height)` is the true display orientation.
-- Detects existing ICC profile and converts non-sRGB profiles (Display P3, Adobe RGB, ProPhoto, CMYK, Grayscale) accurately into **sRGB**.
-- Writes a JSON manifest at `<work-dir>/manifest.json` containing each image's `original_path`, `staged_srgb_path`, `target_output_path` (`tengoc_retouch.jpg` or `TenFolder_retouch/.../anh_retouch.jpg`), `width`, `height`, `dpi`, and `source_profile`.
+- Normalizes any input color space (`Display P3`, `Adobe RGB`, `CMYK`, `LAB`, `Grayscale`, `16-bit`, alpha channels...) to **sRGB (RGB 8-bit)** using **Relative Colorimetric + BPC** (fast-path skipping redundant transforms when already pipeline sRGB; untagged RGB/Grayscale treated as sRGB; untagged CMYK via system CMYK profile; alpha flattened onto `#FFFFFF` after color conversion; corrupt ICC falls back with warning without halting batch).
+- Saves staged Baseline JPEG (`quality=100`, `subsampling=0`, `progressive=False`, `sRGB ICC`) and writes `<work-dir>/manifest.json`.
+
+> **Không kiểm tra ICC thủ công rời rạc**: Không chạy thêm lệnh kiểm tra ICC trước hoặc sau `prep_srgb.py` — script đã tự động chuẩn hóa và nhúng `sRGB ICC` trong 1 lượt.
 
 **Mandatory Visual Pre-Inspection**: Before writing the prompt for `image-generator`, open each `staged_srgb_path` via `read_file` to observe the subject's gender, age, hairstyle, pale/gray crown roots, glasses, necklaces, distinctive identity moles, and specific skin blemishes/eye bags so the prompt targets real details on the first try.
 
@@ -94,7 +96,7 @@ When the user requests a tweak after reviewing `v1`:
 
 ## Step 4: Finalize Exact Original Dimensions, sRGB & Quality=100
 
-Run [finalize_retouch.py](./scripts/finalize_retouch.py) to match each AI-edited image back to the **exact original `(width, height)`**, embed the **sRGB ICC profile**, and save to `target_output_path` (`tengoc_retouch.jpg`) with `quality=100, subsampling=0`:
+Run [finalize_retouch.py](./scripts/finalize_retouch.py) to match each AI-edited image back to the **exact original `(width, height)`**, normalize via shared `.agents/lib/color_srgb.py` (Relative Colorimetric + BPC), and save to `target_output_path` (`tengoc_retouch.jpg`) as **Baseline JPEG** (`progressive=False`, `quality=100`, `subsampling=0`, embedded `sRGB ICC`, preserved DPI). Do **not** run extra standalone commands to inspect ICC afterward — rely directly on the script's JSON output.
 
 ```bash
 python3 .agents/skills/idphoto-retouch/scripts/finalize_retouch.py \
