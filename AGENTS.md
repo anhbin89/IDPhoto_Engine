@@ -53,6 +53,9 @@ Bảo toàn cấu trúc thư mục con (nếu có):
 
 ## 3. Quy trình tương tác bắt buộc (GĐ1 → Duyệt → GĐ1.5 Smoothskin → GĐ2 Crop → Tuỳ chọn GĐ3)
 
+### Nguyên tắc giao diện lựa chọn (`ask_question`) ở MỌI điểm dừng
+- **Bắt buộc dùng `ask_question`** tại mọi điểm dừng duyệt hoặc chuyển giai đoạn (trước GĐ1, sau GĐ1 duyệt sang GĐ1.5/GĐ2, chọn mức làm mịn GĐ1.5, chọn kích thước crop GĐ2, sau GĐ2 hỏi sang GĐ3 Print Sheet, và sau bảng so sánh 6 phương án GĐ3) để người dùng chỉ cần **bấm chọn nút hoặc nhập nhanh vào ô `Other`** — **tuyệt đối không** hỏi chay bằng chữ rồi chờ người dùng tự gõ `"tiếp"`, `"dừng"`, `"8 tấm"`, `"hybrid"` vào khung chat.
+
 ### Kích hoạt tự động bằng đường dẫn (Auto-Trigger)
 Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 1 folder ảnh** (hoặc đính kèm ảnh mà không kèm yêu cầu khác), **tự động hiểu ngay là yêu cầu xử lý ảnh thẻ** mà không cần người dùng phải gõ lệnh mở đầu:
 - Đường dẫn file/folder gốc thông thường → **tự động kích hoạt Giai đoạn 1 (`idphoto-retouch`)** và hỏi ngay cấu hình GĐ1.
@@ -83,15 +86,20 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
 
 ### Sau khi hoàn tất Giai đoạn 1 — Điểm dừng duyệt & Giai đoạn 1.5 (`idphoto_smoothskin`)
 - **DỪNG LẠI** sau khi xuất xong file/folder `*_retouch` (đã đối chiếu đảm bảo **không bị crop/zoom** so với ảnh gốc).
-- Hiển thị link các file `*_retouch.jpg` để người dùng xem và duyệt chất lượng (hoặc yêu cầu retouch lại nếu chưa ưng).
-- Sau khi người dùng duyệt GĐ1, chạy ngay **GĐ1.5 (`idphoto_smoothskin`)** để tạo ảnh preview 2×2 zoom cận mặt 4 mức (**Không / Nhẹ / Vừa / Mạnh**) bằng script `smooth_skin.py` cho người dùng nhìn thực tế và chọn:
+- Hiển thị link các file `*_retouch.jpg` + thông số kỹ thuật, đồng thời **gọi ngay `ask_question`** với 3 nút bấm *(có sẵn `Other` nếu muốn ghi chú chỉnh lại Retouch)*:
+  - `Duyệt → Xem preview Làm mịn da (GĐ1.5) (Recommended)`
+  - `Duyệt → Bỏ qua làm mịn da, Crop ngay (GĐ2)`
+  - `Dừng tại đây (chỉ giữ ảnh Retouch)`
+- Khi chọn GĐ1.5 (`idphoto_smoothskin`), chạy `smooth_skin.py --mode preview` tạo ảnh preview 2×2 zoom cận mặt 4 mức (**Không / Nhẹ / Vừa *(Recommended — ~60% vân da)* / Mạnh *(~48% vân da)***) rồi gọi `ask_question` để người dùng chọn:
   - Nếu chọn `Nhẹ` / `Vừa` / `Mạnh` → xuất `tengoc_retouch_smoothskin.jpg` (hoặc `TenFolder_retouch_smoothskin/`) và **dùng chính file/folder này** sang GĐ2 (`idphoto-crop`) & GĐ3 (`idphoto-print-sheet`).
   - Nếu chọn `Không` → không tạo thêm file, dùng nguyên `*_retouch` sang GĐ2 (`idphoto-crop`).
-- Sau đó hỏi người dùng chọn **1 hoặc nhiều kích thước crop** để chạy Giai đoạn 2.
+- Sau đó gọi `ask_question` (`is_multi_select: true`) để chọn **1 hoặc nhiều kích thước crop** (kèm lựa chọn `Dừng tại đây`) cho Giai đoạn 2.
 
 ### Sau khi hoàn tất Giai đoạn 2 (Crop)
 - Xác minh trực quan ảnh đã crop và báo cáo thông số (`px`, `cm`, `DPI`, `sRGB`).
-- Gợi ý nếu người dùng muốn tiếp tục xếp khổ giấy in bằng skill `idphoto-print-sheet`.
+- **Gọi ngay `ask_question`** để chuyển sang GĐ3 (`idphoto-print-sheet`) mà không bắt gõ chat:
+  - Với **file đơn** (chưa có `<số>tam`): gộp 1 bước gồm `Xếp sheet — 4 tấm (Recommended)`, `Xếp sheet — 8 tấm`, `Xếp đầy 1 tờ (tự chọn khổ in)`, `Crop thêm kích thước khác`, `Dừng tại đây (hoàn tất)` *(+ `Other` để nhập số tấm khác)*.
+  - Với **thư mục** (hoặc file đã có `<số>tam`): `So sánh 6 phương án xếp khổ in (GĐ3) (Recommended)`, `Crop thêm kích thước khác`, `Dừng tại đây (hoàn tất)`.
 
 ## 4. Bảng quy chuẩn kích thước & DPI (Giai đoạn 2)
 - **`5x5`** (Visa Mỹ — 2×2 inch): **`5.08 × 5.08 cm @ 300 DPI`** → **`600 × 600 px`**
@@ -111,7 +119,7 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
 - **Chuẩn xuất Print Sheet**: **`300 DPI`** (mặc định chuẩn lab, có cờ `--dpi 600` khi cần), **Baseline JPEG (`progressive=False`)**, `quality=100`, `subsampling=0`, `sRGB ICC` (Relative Colorimetric + BPC), tự đọc kích thước vật lý `cm` từ pixel + DPI gốc của từng ảnh.
 - **5 khổ giấy in chuẩn (cm) & giá mặc định**:
   - `9x12.7` (`2.700đ/tờ`) · `10x15` (`3.200đ/tờ`) · `11x15` (`3.200đ/tờ`) · `12.7x18` (`3.700đ/tờ`) · `15x21` (`4.800đ/tờ`)
-- **Quy trình 2 bước bắt buộc**: Luôn chạy `--mode plan` so sánh **6 phương án** (5 khổ đơn + `hybrid` phối tối ưu) và hỗ trợ thẻ `<số>tam` / `0tam` trong tên file → chờ người dùng chọn phương án → mới xuất file ngang hàng `_sheet_<khogiay>` (tự tăng `_2`, `_3`... chống ghi đè). Với 1 file đơn chưa có `<số>tam`, hỏi nhanh số tấm cần in (hoặc xếp đầy 1 tờ `--fill`).
+- **Quy trình 2 bước bắt buộc**: Luôn chạy `--mode plan` so sánh **6 phương án** (5 khổ đơn + `hybrid` phối tối ưu) và hỗ trợ thẻ `<số>tam` / `0tam` trong tên file → **gọi `ask_question`** liệt kê các phương án (phương án rẻ nhất đặt `(Recommended)`, kèm `Huỷ / Dừng tại đây` + `Other`) → mới xuất file ngang hàng `_sheet_<khogiay>` (tự tăng `_2`, `_3`... chống ghi đè). Với 1 file đơn chưa có `<số>tam`, hỏi số tấm bằng `ask_question` (4 tấm / 8 tấm / xếp đầy 1 tờ / Other).
 
 ## 6. Nguyên tắc bảo toàn nhận diện (Identity Preservation)
 - Tuyệt đối giữ nguyên **100% đặc điểm nhận dạng khuôn mặt** của chủ thể: cấu trúc xương mặt, dáng mắt/mũi/miệng/tai, khoảng cách ngũ quan, nốt ruồi/đặc điểm cố định và độ tuổi tự nhiên.

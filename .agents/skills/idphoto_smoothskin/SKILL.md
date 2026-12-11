@@ -22,8 +22,8 @@ Script thực thi: [smooth_skin.py](./scripts/smooth_skin.py) (dùng chung `.age
 | :--- | :---: | :--- |
 | **Không** | `none` | Giữ nguyên ảnh `*_retouch.jpg`, **không tạo thêm file** — chuyển thẳng `*_retouch.jpg` sang `idphoto-crop`. |
 | **Nhẹ** | `light` | Làm êm nhẹ vùng da không đều, giữ ~72% vân da tự nhiên — hợp hồ sơ/hộ chiếu/visa khắt khe hoặc da vốn đã mịn. |
-| **Vừa** | `medium` | Chuẩn tiệm ảnh studio: da mặt & cổ mịn màng đều ánh sáng, giữ ~48% vân da mịn tự nhiên, mắt/môi/tóc sắc nét 100%. |
-| **Mạnh** | `strong` | Mịn sâu kiểu ảnh beauty/CV cao cấp, làm phẳng rõ vùng da sần/lỗ chân lông to (giữ ~26% hạt da mịn), không bệt nhựa. |
+| **Vừa** *(Recommended)* | `medium` | Mịn êm cân bằng tự nhiên (chính giữa `Nhẹ` và `Mạnh`), giữ ~60% vân da tự nhiên, mắt/môi/tóc sắc nét 100%. |
+| **Mạnh** | `strong` | Chuẩn tiệm ảnh studio mịn màng rõ rệt mặt & cổ, giữ ~48% vân da mịn tự nhiên, không bệt nhựa. |
 
 ## Bước 1: Tạo ảnh Preview 2×2 zoom cận mặt + cổ (Bắt buộc trước khi hỏi chọn)
 
@@ -39,10 +39,10 @@ python3 .agents/skills/idphoto_smoothskin/scripts/smooth_skin.py \
 - Với **folder nhiều ảnh (`TenFolder_retouch/`)**: script tự lấy ảnh đại diện đầu tiên (`--sample-index 1`, có thể đổi nếu người dùng muốn xem ảnh khác).
 - Sau khi script chạy xong:
   1. Mở xem nhanh `<artifact_dir>/smoothskin_preview.jpg` (hoặc nhúng ảnh vào phản hồi/artifact bằng `![So sánh 4 mức làm mịn da](<artifact_dir>/smoothskin_preview.jpg)` kèm link click mở full-size) để người dùng quan sát thực tế sự khác biệt giữa 4 ô: `0. KHÔNG (Gốc Retouch)`, `1. NHẸ (Light)`, `2. VỪA (Medium)`, `3. MẠNH (Strong)`.
-  2. Gọi `ask_question` để người dùng chọn 1 trong 4 mức:
-     - `Vừa (Medium) — Chuẩn studio mịn tự nhiên` *(Recommended)*
-     - `Nhẹ (Light) — Giữ tối đa vân da, hợp hộ chiếu/visa`
-     - `Mạnh (Strong) — Mịn sâu kiểu ảnh beauty/CV`
+  2. **Bắt buộc gọi `ask_question`** (không hỏi chay bắt người dùng gõ chữ) để người dùng bấm chọn 1 trong 4 mức (có sẵn ô `Other` nếu muốn ghi chú thêm):
+     - `Vừa (Medium) — Mịn êm cân bằng tự nhiên (~60% vân da) (Recommended)`
+     - `Nhẹ (Light) — Giữ tối đa vân da (~72%), hợp hộ chiếu/visa`
+     - `Mạnh (Strong) — Mịn rõ chuẩn studio (~48% vân da)`
      - `Không — Giữ nguyên ảnh Retouch gốc`
 
 ## Bước 2: Áp dụng mức đã chọn & chuyển tiếp sang GĐ2 (`idphoto-crop`)

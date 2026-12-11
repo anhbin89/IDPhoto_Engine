@@ -117,7 +117,11 @@ After finalizing, remove `/Users/anhbin/Pictures/Project/IDPhoto_Engine/.tmp_sta
    - Lighting is soft and flattering (no harsh wrinkle contrast), face & neck skin tones match cleanly, blemishes/eye bags are appropriately softened without looking plastic.
    - Hair edges blend naturally against the studio backdrop and exposed roots/flyaways look clean.
    - Shirt collar/shoulders (if swapped) look natural, symmetric, and free of leftover necklace artifacts.
-2. **STOP and report to the user**:
+2. **STOP, report & ask via `ask_question` (NEVER ask in plain text)**:
    - Provide clickable links to all `*_retouch.jpg` output files (plus verified dimensions `W × H`, `DPI`, `sRGB`, `quality=100`).
-   - Ask the user to approve the Stage 1 result (or specify tweaks).
-   - Once Stage 1 is approved, automatically proceed to **Stage 1.5 (`idphoto_smoothskin`)** to generate and display the 2×2 skin-smoothing comparison preview (`Không / Nhẹ / Vừa / Mạnh`) before moving to **Stage 2 (`idphoto-crop`)**!
+   - Immediately call `ask_question` (so the user clicks to continue or uses `Other` to submit revision notes without typing "tiếp"/"dừng" into chat):
+     - `Duyệt → Xem preview Làm mịn da (GĐ1.5) (Recommended)`
+     - `Duyệt → Bỏ qua làm mịn da, Crop ngay (GĐ2)`
+     - `Dừng tại đây (chỉ giữ ảnh Retouch)`
+     - *(User can type specific retouch tweaks in `Other` to trigger a `v2` pass.)*
+   - Follow the user's choice immediately (`idphoto_smoothskin` preview, direct `idphoto-crop`, stop cleanly, or `v2` refinement).

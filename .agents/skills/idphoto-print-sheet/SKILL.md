@@ -41,8 +41,8 @@ Script thực thi: [make_print_sheet.py](./scripts/make_print_sheet.py) (dùng c
 **Tuyệt đối không tự ý xuất file ngay ở lần chạy đầu tiên** (trừ khi người dùng đã chỉ định rõ cả số lượng lẫn khổ giấy/phương án muốn xuất ngay).
 
 ### Trường hợp A — Đầu vào là 1 File ảnh đơn (`anh1_retouch_3x4.jpg`)
-1. Nếu tên file chưa có `<số>tam` và người dùng chưa nêu số tấm: **hỏi nhanh bằng `ask_question`** số tấm muốn in (VD: `4 tấm`, `8 tấm`, `Xếp đầy 1 tờ khổ chọn [VD 10x15 / 11x15]`, hoặc nhập số khác).
-2. Chạy **Bước 1 (`--mode plan`)** kèm `--copies N` (hoặc `--fill <khogiay>`) để hiển thị bảng so sánh **6 phương án** → cho người dùng chọn → chạy **Bước 2** xuất file.
+1. Nếu tên file chưa có `<số>tam` và người dùng chưa nêu số tấm: **bắt buộc hỏi bằng `ask_question`** (không hỏi chay bằng chữ) với các nút gọn: `Xếp sheet — 4 tấm (Recommended)`, `Xếp sheet — 8 tấm`, `Xếp đầy 1 tờ (tự chọn khổ in)`, `Dừng tại đây` *(có sẵn ô `Other` để nhập số tấm khác như `6 tấm`, `12 tấm`)*. Nếu người dùng chọn `Xếp đầy 1 tờ`, gọi tiếp `ask_question` chọn khổ (`9x12.7`, `10x15`, `11x15`, `12.7x18`, `15x21`).
+2. Chạy **Bước 1 (`--mode plan`)** kèm `--copies N` (hoặc `--fill <khogiay>`) để hiển thị bảng so sánh **6 phương án** → **bắt buộc gọi `ask_question`** (đặt phương án rẻ nhất/tối ưu lên đầu kèm `(Recommended)`, kèm nút `Huỷ / Dừng tại đây` và ô `Other`) → chạy **Bước 2** xuất file.
    - Nếu phương án chọn chỉ có **đúng 1 tờ duy nhất**: xuất thành **1 file ngang hàng** `<tengoc>_sheet_<khogiay>.jpg` (tự tăng `_2.jpg`, `_3.jpg` nếu đã tồn tại).
    - Nếu từ **2 tờ trở lên** hoặc dùng nhiều khổ (`hybrid`): xuất thành thư mục ngang hàng `<tengoc>_sheet_<khogiay>/` (tự tăng `_2`, `_3` nếu đã tồn tại).
 
@@ -55,7 +55,7 @@ Script thực thi: [make_print_sheet.py](./scripts/make_print_sheet.py) (dùng c
      4. **Toàn `12.7x18cm` (`all-12.7x18`)**: `3.700đ/tờ`
      5. **Toàn `15x21cm` (`all-15x21`)**: `4.800đ/tờ`
      6. **Kết hợp tối ưu (`hybrid`)**: phối tự do cả 5 khổ giấy để đạt tổng chi phí in thấp nhất tuyệt đối.
-   - Hiển thị bảng so sánh (số tờ từng khổ, lề/khe cắt, tổng tiền, % lấp đầy, đánh dấu `★ RẺ NHẤT`) và **hỏi người dùng chọn phương án** trước khi xuất.
+   - Hiển thị bảng so sánh (số tờ từng khổ, lề/khe cắt, tổng tiền, % lấp đầy, đánh dấu `★ RẺ NHẤT`) và **bắt buộc gọi `ask_question`** liệt kê các phương án (đặt phương án rẻ nhất lên đầu kèm `(Recommended)`, kèm nút `Huỷ / Dừng tại đây` và ô `Other`) để người dùng bấm chọn trước khi xuất — không hỏi chay bắt người dùng gõ chữ.
 2. **Bước 2 — Xuất file theo phương án đã chọn:**
    - Chạy lại với `--mode all-9x12.7 | all-10x15 | all-11x15 | all-12.7x18 | all-15x21 | hybrid | auto`.
    - Chỉ tạo thư mục ngang hàng `<tengoc>_sheet_<khogiay>/` cho những khổ thực sự có tờ xuất (tự tăng `_2`, `_3`... chống ghi đè).

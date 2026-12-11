@@ -35,6 +35,7 @@ If the user has not yet selected Stage 2 size(s), ask via `ask_question` with `i
 - `2x3 (2×3 cm @ 600 DPI)`
 - `3.5x4.5 (Visa Châu Âu 35×45 mm @ 600 DPI — đầu 34.5 mm, lề trên 3 mm)`
 - `5x5 (Visa Mỹ 5.08×5.08 cm @ 300 DPI)`
+- `Dừng tại đây (chưa cần crop)`
 *(User can also specify custom `RxC` cm via Other.)*
 
 ## Step 2: Visual Framing Inspection & Eye-Roll Check (Before Cropping)
@@ -95,4 +96,14 @@ If `crop_idphoto.py` reports `"framing_warning": true`:
 2. Confirm directly from `crop_idphoto.py`'s JSON output (do **not** run extra standalone ICC check commands — `.agents/lib/color_srgb.py` already enforces sRGB ICC + Baseline JPEG `quality=100`, `subsampling=0`, `progressive=False` in one pass):
    - Exact pixel dimensions match the table (`827×1063 @ 600 DPI` for `3.5x4.5`; `600×600 @ 300 DPI` for `5x5`).
    - `icc_profile` confirms `sRGB` and format is `JPEG (Baseline, 4:4:4)`.
-3. Present clickable file links + verified spec summary (+ any Schengen compliance warnings if applicable), and offer **Stage 3 (`idphoto-print-sheet`)** on `9x12.7`, `10x15`, `11x15`, `12.7x18`, `15x21` cm (`#CCCCCC` background).
+3. Present clickable file links + verified spec summary (+ any Schengen compliance warnings if applicable), then **immediately call `ask_question`** to transition to **Stage 3 (`idphoto-print-sheet`)** (NEVER ask in plain text):
+   - **Single cropped file** (not yet tagged with `<số>tam`): bundle quick copy counts in 1 step *(built-in `Other` accepts any custom count like `6 tấm`, `12 tấm`)*:
+     - `Xếp sheet — 4 tấm (Recommended)`
+     - `Xếp sheet — 8 tấm`
+     - `Xếp đầy 1 tờ (tự chọn khổ in)`
+     - `Crop thêm kích thước khác`
+     - `Dừng tại đây (hoàn tất)`
+   - **Folder** (or multiple cropped files / files already tagged with `<số>tam`):
+     - `So sánh 6 phương án xếp khổ in (GĐ3) (Recommended)`
+     - `Crop thêm kích thước khác`
+     - `Dừng tại đây (hoàn tất)`

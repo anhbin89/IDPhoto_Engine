@@ -9,8 +9,8 @@ Stage 1.5 Skin Smoothing Script for IDPhoto_Engine (`idphoto_smoothskin`).
 - 4 levels:
     * none   (Không — giữ nguyên ảnh retouch)
     * light  (Nhẹ — tự nhiên, giữ ~72% vân da, hợp hộ chiếu/visa)
-    * medium (Vừa — chuẩn studio mịn màng trắng hồng tự nhiên, giữ ~48% vân da)
-    * strong (Mạnh — mịn sâu kiểu ảnh studio/CV cao cấp, giữ ~26% vân da, mắt/tóc vẫn sắc nét 100%)
+    * medium (Vừa — mịn êm cân bằng giữa Nhẹ và Mạnh, giữ ~60% vân da tự nhiên)
+    * strong (Mạnh — chuẩn studio mịn màng trắng hồng tự nhiên, giữ ~48% vân da, mắt/tóc sắc nét 100%)
 - Two modes:
     * --mode preview : Generates a 2x2 close-up face+neck comparison grid of all 4 levels
                        so the user can inspect real skin texture and choose.
@@ -80,21 +80,21 @@ PRESETS: dict[str, SmoothPreset] = {
     "medium": SmoothPreset(
         key="medium",
         label_vi="2. VỪA (Medium)",
-        eps_primary=0.012,
-        eps_secondary=0.018,
-        blend=0.68,
-        tex_keep=0.48,
-        spike_clip=0.045,
+        eps_primary=0.0080,
+        eps_secondary=0.0115,
+        blend=0.55,
+        tex_keep=0.60,
+        spike_clip=0.055,
         second_pass=True,
     ),
     "strong": SmoothPreset(
         key="strong",
         label_vi="3. MẠNH (Strong)",
-        eps_primary=0.026,
-        eps_secondary=0.036,
-        blend=0.88,
-        tex_keep=0.26,
-        spike_clip=0.032,
+        eps_primary=0.012,
+        eps_secondary=0.018,
+        blend=0.68,
+        tex_keep=0.48,
+        spike_clip=0.045,
         second_pass=True,
     ),
 }
