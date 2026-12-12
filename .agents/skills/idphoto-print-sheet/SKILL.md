@@ -12,7 +12,7 @@ description: >-
 
 # Stage 3: ID Photo Print Sheet — Tối ưu chi phí 5 khổ giấy (`idphoto-print-sheet`)
 
-Skill xếp ảnh thẻ / ảnh đa kích thước (từ ảnh thẻ `2x3` đến tối đa `15x21 cm`) lên **5 khổ giấy máy lab** trên nền xám nhạt **`#CCCCCC`** ở **`300 DPI`** (mặc định chuẩn lab, có cờ `--dpi 600` khi cần), tự đọc đúng kích thước vật lý `cm` từ pixel + DPI gốc của từng ảnh (bao gồm file `600 DPI` từ GĐ2 và `300 DPI` từ `5x5`), tối ưu chi phí in và chống ghi đè bằng hậu tố `_2`, `_3`...
+Skill xếp ảnh thẻ / ảnh đa kích thước (từ ảnh thẻ `2x3` đến tối đa `15x21 cm`) lên **5 khổ giấy máy lab** trên nền xám nhạt **`#CCCCCC`** ở chuẩn **`300 DPI`** (tự tính **kích thước vật lý `cm` từ `pixel / DPI_file × 2.54`** rồi resample về đúng kích thước vật lý trên sheet `300 DPI` — tuyệt đối không lấy pixel gốc của file đè lên sheet: VD `2x3 @ 900 DPI [709×1063 px]` → `2.0×3.0 cm` → `236×354 px @ 300 DPI`; `3.5x4.5 @ 600 DPI [827×1063 px]` → `3.5×4.5 cm` → `414×532 px @ 300 DPI`; `5x5 @ 300 DPI [600×600 px]` → `5.08×5.08 cm` → `600×600 px @ 300 DPI`), tối ưu chi phí in và chống ghi đè bằng hậu tố `_2`, `_3`...
 
 Script thực thi: [make_print_sheet.py](./scripts/make_print_sheet.py) (dùng chung module [color_srgb.py](../../lib/color_srgb.py) và [image_io.py](../../lib/image_io.py), tự ưu tiên `.venv`).
 
@@ -34,7 +34,7 @@ Script thực thi: [make_print_sheet.py](./scripts/make_print_sheet.py) (dùng c
   - Không khớp (tính `1` tấm): `18 tam.jpg` (có dấu cách), `18tấm.jpg` (có dấu), `18tamp.jpg`.
   - `0tam`: bỏ qua không đưa vào bản ráp (có liệt kê rõ trong báo cáo).
   - Có từ **2 cụm `<số>tam`** trở lên trong cùng 1 tên file: báo lỗi và dừng để người dùng sửa tên (hoặc chạy kèm `--ignore-qty`).
-- Kích thước vật lý (`cm`) luôn đọc chính xác từ pixel + DPI gốc của file ảnh (`709×945 @ 600 DPI` → `3.0×4.0 cm`; `600×600 @ 300 DPI` → `5.08×5.08 cm`).
+- Kích thước vật lý (`cm`) luôn đọc chính xác từ `pixel / DPI_file × 2.54` rồi resample về sheet **`300 DPI`** (`709×1063 @ 900 DPI` → `2.0×3.0 cm` = `236×354 px @ 300 DPI`; `709×945 @ 600 DPI` → `3.0×4.0 cm` = `354×472 px @ 300 DPI`; `827×1063 @ 600 DPI` → `3.5×4.5 cm` = `414×532 px @ 300 DPI`; `600×600 @ 300 DPI` → `5.08×5.08 cm` = `600×600 px @ 300 DPI`). Báo cáo `--mode plan` luôn in rõ bảng quy đổi này và cảnh báo nếu file đầu vào bị thiếu metadata DPI.
 
 ## Quy trình bắt buộc (2 bước)
 

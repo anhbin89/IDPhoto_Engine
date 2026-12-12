@@ -393,17 +393,22 @@ class OptionSummary:
 # ---------------------------------------------------------------------------
 
 
-def _parse_dpi(info: dict) -> tuple[float, float]:
+def _parse_dpi_with_flag(info: dict) -> tuple[float, float, bool]:
     raw = info.get("dpi")
     if isinstance(raw, (tuple, list)) and len(raw) >= 2:
         try:
             dx = float(raw[0])
             dy = float(raw[1])
             if 10.0 <= dx <= 10000.0 and 10.0 <= dy <= 10000.0:
-                return dx, dy
+                return dx, dy, True
         except Exception:
             pass
-    return float(DPI), float(DPI)
+    return float(DPI), float(DPI), False
+
+
+def _parse_dpi(info: dict) -> tuple[float, float]:
+    dx, dy, _ = _parse_dpi_with_flag(info)
+    return dx, dy
 
 
 def _get_exif_orientation(img: Image.Image) -> int:
@@ -458,12 +463,13 @@ def load_image_srgb(path: Path) -> tuple[Image.Image, str | None]:
 
 def inspect_photo(index: int, path: Path, root: Path) -> PhotoItem:
     ext = path.suffix.lower()
+    dpi_found = True
     if ext in {".psd", ".psb"} and HAS_PSD:
         img, _, (dx, dy) = _open_raw_image(path)
         w_px_orig, h_px_orig = img.size
     else:
         with Image.open(path) as opened:
-            dx, dy = _parse_dpi(opened.info)
+            dx, dy, dpi_found = _parse_dpi_with_flag(opened.info)
             orientation = _get_exif_orientation(opened)
             w_px_orig, h_px_orig = opened.size
             if orientation in (5, 6, 7, 8):
@@ -477,7 +483,13 @@ def inspect_photo(index: int, path: Path, root: Path) -> PhotoItem:
     long_cm = max(w_cm, h_cm)
 
     scaled_down = False
-    warning: str | None = None
+    warnings_list: list[str] = []
+
+    if not dpi_found:
+        warnings_list.append(
+            f"Thiếu metadata DPI gốc — đang fallback {DPI} DPI "
+            f"(tính thành {w_cm:.2f}x{h_cm:.2f}cm; kiểm tra lại nếu file gốc bị mất header DPI)."
+        )
 
     if short_cm > MAX_PAPER.w_cm + TOL_CM or long_cm > MAX_PAPER.h_cm + TOL_CM:
         scale = min(MAX_PAPER.w_cm / short_cm, MAX_PAPER.h_cm / long_cm)
@@ -485,10 +497,12 @@ def inspect_photo(index: int, path: Path, root: Path) -> PhotoItem:
         w_cm *= scale
         h_cm *= scale
         scaled_down = True
-        warning = (
+        warnings_list.append(
             f"Ảnh vượt khổ {MAX_PAPER.label} ({orig_w_cm:.2f}x{orig_h_cm:.2f}cm @ {dx:.0f} DPI) "
             f"-> tự thu nhỏ giữ tỉ lệ thành {w_cm:.2f}x{h_cm:.2f}cm"
         )
+
+    warning: str | None = " | ".join(warnings_list) if warnings_list else None
 
     w_px = max(1, cm_to_px(w_cm))
     h_px = max(1, cm_to_px(h_cm))
@@ -2592,18 +2606,38 @@ def print_plan_report(
             print(f"  - {e.rel_path} [{e.matched_token}] -> 0 tấm (bỏ qua)")
 
     size_buckets: dict[str, int] = {}
+    unique_items: list[PhotoItem] = []
+    seen_paths: set[str] = set()
     for it in items:
         s_cm = min(it.w_cm, it.h_cm)
         l_cm = max(it.w_cm, it.h_cm)
         key = f"{s_cm:.1f}x{l_cm:.1f}cm"
         size_buckets[key] = size_buckets.get(key, 0) + 1
+        if it.rel_path not in seen_paths:
+            seen_paths.add(it.rel_path)
+            unique_items.append(it)
     bucket_str = ", ".join(f"{k}: {v} tấm" for k, v in sorted(size_buckets.items()))
     label = "Phân loại kích thước (sau nhân bản)" if has_qty_tags else "Phân loại kích thước"
     print(f"{label}: {bucket_str}")
 
-    warns = [it for it in items if it.warning]
+    if unique_items:
+        print(f"Quy đổi kích thước vật lý (từ DPI gốc -> sheet {DPI} DPI):")
+        for it in unique_items[:15]:
+            dpi_str = (
+                f"{it.src_dpi_x:.0f} DPI"
+                if abs(it.src_dpi_x - it.src_dpi_y) < 0.5
+                else f"{it.src_dpi_x:.0f}x{it.src_dpi_y:.0f} DPI"
+            )
+            print(
+                f"  - {it.rel_path}: {it.orig_w_px}x{it.orig_h_px} px @ {dpi_str} "
+                f"-> {it.w_cm:.2f}x{it.h_cm:.2f} cm -> {it.w_px}x{it.h_px} px @ {DPI} DPI"
+            )
+        if len(unique_items) > 15:
+            print(f"  ... và {len(unique_items) - 15} file khác")
+
+    warns = [it for it in unique_items if it.warning]
     if warns:
-        print("\n[CẢNH BÁO KÍCH THƯỚC]:")
+        print("\n[CẢNH BÁO KÍCH THƯỚC / DPI]:")
         for it in warns:
             print(f"  - {it.rel_path}: {it.warning}")
 

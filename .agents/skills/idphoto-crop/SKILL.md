@@ -3,10 +3,11 @@ name: idphoto-crop
 description: >-
   Use this skill for Stage 2 of IDPhoto_Engine: fast local OpenCV auto-framing, 1x3 comparison
   preview, and cropping of Stage 1/1.5 ID photos (tengoc_retouch.jpg or tengoc_retouch_smoothskin.jpg)
-  into one or multiple print-ready ID photo sizes in cm — including Vietnamese Passport 4x6_hc
-  (4x6 cm @ 600 DPI, 2D face area 75%/70%/65% previews, 2:3 eye line, pure #ffffff backdrop),
-  5x5 US Visa (5.08x5.08 cm @ 300 DPI), 3.5x4.5 EU/Schengen Visa (34.5mm head / 3.0mm top @ 600 DPI),
-  2x3, 3x4, 4x6, and custom RxC @ 600 DPI — outputting sRGB Baseline JPEG quality=100, subsampling=0.
+  into one or multiple print-ready ID photo sizes in cm — including 2x3 @ 900 DPI (709x1063 px),
+  Vietnamese Passport 4x6_hc (4x6 cm @ 600 DPI, 2D face area 75%/70%/65% previews, 2:3 eye line,
+  pure #ffffff backdrop), 5x5 US Visa (5.08x5.08 cm @ 300 DPI), 3.5x4.5 EU/Schengen Visa
+  (34.5mm head / 3.0mm top @ 600 DPI), 3x4, 4x6, and custom RxC @ 600 DPI — outputting sRGB
+  Baseline JPEG quality=100, subsampling=0.
 ---
 
 # Stage 2: ID Photo Crop — Local Auto-Crop & 3-Preview (`idphoto-crop`)
@@ -17,7 +18,7 @@ This skill handles **Stage 2** of the IDPhoto_Engine pipeline using **100% local
 
 | Size Token | Physical Size (cm) | DPI | Output Pixels (W × H) | 3 Preview Variants (`--mode preview`) | Standard / Notes |
 | :--- | :--- | :---: | :---: | :--- | :--- |
-| `2x3` | `2.0 × 3.0 cm` | 600 | `472 × 709 px` | `1. Mặc định (56%)` · `2. -10% (50.4%)` · `3. +10% (61.6%)` | Ảnh thẻ 2×3 VN |
+| **`2x3`** | **`2.0 × 3.0 cm`** | **900** | **`709 × 1063 px`** | `1. Mặc định (56%)` · `2. -10% (50.4%)` · `3. +10% (61.6%)` | Ảnh thẻ 2×3 VN (**900 DPI** siêu nét; khi ráp sheet GĐ3 tự quy đổi đúng `2.0×3.0 cm` @ 300 DPI) |
 | `3x4` | `3.0 × 4.0 cm` | 600 | `709 × 945 px` | `1. Mặc định (56%)` · `2. -10% (50.4%)` · `3. +10% (61.6%)` | Ảnh thẻ 3×4 VN |
 | `4x6` | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` | `1. Mặc định (54%)` · `2. -10% (48.6%)` · `3. +10% (59.4%)` | Ảnh thẻ 4×6 hồ sơ VN |
 | **`4x6_hc`** | **`4.0 × 6.0 cm`** | **600** | **`945 × 1417 px`** | **`1. 75% (Mặc định)` · `2. 70%` · `3. 65%`** *(diện tích 2D đầu+mặt)* | **Hộ chiếu Việt Nam** — mắt `2:3` (`40%` từ mép trên), nền `#ffffff`, lộ 2 tai, đầu trần, không kính — xem [vn_passport_4x6.md](./references/vn_passport_4x6.md) |
@@ -33,7 +34,7 @@ If the user has not yet selected Stage 2 size(s), ask via `ask_question` with `i
 - `3x4 (3×4 cm @ 600 DPI)`
 - `4x6 (4×6 cm @ 600 DPI — Ảnh thẻ thường)`
 - `4x6_hc (Hộ chiếu Việt Nam 4×6 cm @ 600 DPI — mặt 75%/70%/65%, mắt 2:3, nền #ffffff)`
-- `2x3 (2×3 cm @ 600 DPI)`
+- `2x3 (2×3 cm @ 900 DPI)`
 - `3.5x4.5 (Visa Châu Âu 35×45 mm @ 600 DPI — đầu 34.5 mm, lề trên 3 mm)`
 - `5x5 (Visa Mỹ 2×2 in @ 300 DPI — đầu 1.29in, mắt đáy 1.18in, ≤ 240 KB)`
 - `Dừng tại đây (chưa cần crop)`
@@ -97,7 +98,7 @@ Only pass `--center-x`, `--head-top`, `--chin-y`, `--eye-y`, `--left-eye`, `--ri
 ## Step 4: Final Report & Stage 3 Transition
 
 1. Confirm directly from `crop_idphoto.py`'s JSON output (do **not** run extra standalone ICC check commands and do **not** run redundant multi-turn grid loops — `.agents/lib/color_srgb.py` already enforces sRGB ICC + Baseline JPEG `quality=100`, `subsampling=0`, `progressive=False` in one pass):
-   - Exact pixel dimensions (`945×1417 @ 600 DPI` for `4x6_hc` / `4x6`; `827×1063 @ 600 DPI` for `3.5x4.5`; `600×600 @ 300 DPI` for `5x5`).
+   - Exact pixel dimensions (`709×1063 @ 900 DPI` for `2x3`; `945×1417 @ 600 DPI` for `4x6_hc` / `4x6`; `827×1063 @ 600 DPI` for `3.5x4.5`; `600×600 @ 300 DPI` for `5x5`).
    - `icc_profile: sRGB`, `JPEG (Baseline, 4:4:4)`, `quality=100`, plus `elapsed_ms`.
 2. Present clickable file links + verified spec summary (+ any VN Passport / Schengen compliance warnings if applicable), then **immediately call `ask_question`** to transition to **Stage 3 (`idphoto-print-sheet`)** (NEVER ask in plain text):
    - **Single cropped file** (not yet tagged with `<số>tam`):

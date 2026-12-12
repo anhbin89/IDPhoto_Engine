@@ -16,7 +16,8 @@ Stage 2 Local Auto-Crop & 3-Preview Script for IDPhoto_Engine (`idphoto-crop`).
     * 5x5     -> 5.08 x 5.08 cm @ 300 DPI (600 x 600 px) — US Visa
     * 3.5x4.5 -> 3.50 x 4.50 cm @ 600 DPI (827 x 1063 px) — EU / Schengen Visa
                  (34.5mm head / 3.0mm top margin)
-    * 2x3, 3x4, 4x6, custom RxC -> 600 DPI
+    * 2x3     -> 2.00 x 3.00 cm @ 900 DPI (709 x 1063 px)
+    * 3x4, 4x6, custom RxC -> 600 DPI
 - Two fast local modes:
     * --mode preview : Renders a single horizontal 1x3 comparison strip (3 framing options)
                        for ANY requested size (e.g. 75% | 70% | 65% for 4x6_hc) in < 0.5s.
@@ -61,7 +62,7 @@ from color_srgb import save_jpeg_srgb  # noqa: E402
 # Built-in size definitions:
 # token -> (width_cm, height_cm, default_dpi, default_head_ratio, default_top_margin, mode)
 PRESET_SIZES: Dict[str, Tuple[float, float, int, float, float, str]] = {
-    "2x3": (2.0, 3.0, 600, 0.56, 0.11, "head_ratio"),
+    "2x3": (2.0, 3.0, 900, 0.56, 0.11, "head_ratio"),
     "3x4": (3.0, 4.0, 600, 0.56, 0.11, "head_ratio"),
     "4x6": (4.0, 6.0, 600, 0.54, 0.10, "head_ratio"),
     # Hộ chiếu Việt Nam 4x6 @ 600 DPI (945x1417 px): 2D head+face area 75% (preview 75/70/65%), eye line 2:3 (40% top)

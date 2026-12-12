@@ -102,12 +102,13 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
   - Với **thư mục** (hoặc file đã có `<số>tam`): `So sánh 6 phương án xếp khổ in (GĐ3) (Recommended)`, `Crop thêm kích thước khác`, `Dừng tại đây (hoàn tất)`.
 
 ## 4. Bảng quy chuẩn kích thước & DPI (Giai đoạn 2)
+- **`2x3`**: **`2.0 × 3.0 cm @ 900 DPI`** → **`709 × 1063 px`** *(siêu nét cho khổ nhỏ; khi ráp sheet GĐ3 tự quy đổi đúng `2.0×3.0 cm` trên khổ `300 DPI`)*
 - **`5x5`** (Visa Mỹ — 2×2 inch): **`5.08 × 5.08 cm @ 300 DPI`** → **`600 × 600 px`**
 - **Tất cả các kích thước khác**: **`600 DPI`** (`px = round(cm / 2.54 × 600)`):
 
 | Tên kích thước | Kích thước vật lý (cm) | DPI | Kích thước pixel (W × H) | Ghi chú chuẩn |
 | :--- | :--- | :---: | :---: | :--- |
-| `2x3` | `2.0 × 3.0 cm` | 600 | `472 × 709 px` | Ảnh thẻ 2×3 VN |
+| **`2x3`** | **`2.0 × 3.0 cm`** | **900** | **`709 × 1063 px`** | **Ảnh thẻ 2×3 VN (`900 DPI`)** |
 | `3x4` | `3.0 × 4.0 cm` | 600 | `709 × 945 px` | Ảnh thẻ 3×4 VN |
 | `4x6` | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` | Ảnh thẻ 4×6 hồ sơ VN |
 | **`4x6_hc`** | **`4.0 × 6.0 cm`** | **600** | **`945 × 1417 px`** | **Hộ chiếu Việt Nam**: diện tích 2D đầu+mặt `75%` (preview `75% / 70% / 65%`), mắt tỉ lệ `2:3` (`40%` từ mép trên), nền trắng `#ffffff`, nhìn thẳng, lộ 2 vành tai, đầu trần, không kính |
@@ -117,7 +118,7 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
 
 ## 5. Bảng khổ giấy in chuẩn & tối ưu chi phí (Giai đoạn 3 — Print Sheet)
 - **Màu nền & căn lề Print Sheet bắt buộc**: Nền **`#CCCCCC`** (xám trung tính giúp dễ thấy mép cắt khi ảnh thẻ dùng phông trắng), **căn giữa mặc định (`center=True`)** khối ảnh trên từng tờ in để viền cân đối đều các bên.
-- **Chuẩn xuất Print Sheet**: **`300 DPI`** (mặc định chuẩn lab, có cờ `--dpi 600` khi cần), **Baseline JPEG (`progressive=False`)**, `quality=100`, `subsampling=0`, `sRGB ICC` (Relative Colorimetric + BPC), tự đọc kích thước vật lý `cm` từ pixel + DPI gốc của từng ảnh.
+- **Chuẩn xuất Print Sheet**: luôn xuất sheet ở **`300 DPI`** (tự tính **kích thước vật lý `cm` từ `pixel / DPI_file × 2.54`** rồi resample về đúng kích thước vật lý trên sheet `300 DPI`, **không** dùng kích thước pixel gốc của file — VD `2x3 @ 900 DPI` → `2.0×3.0 cm` @ 300 DPI, `3.5x4.5 @ 600 DPI` → `3.5×4.5 cm` @ 300 DPI), **Baseline JPEG (`progressive=False`)**, `quality=100`, `subsampling=0`, `sRGB ICC` (Relative Colorimetric + BPC).
 - **5 khổ giấy in chuẩn (cm) & giá mặc định**:
   - `9x12.7` (`2.700đ/tờ`) · `10x15` (`3.200đ/tờ`) · `11x15` (`3.200đ/tờ`) · `12.7x18` (`3.700đ/tờ`) · `15x21` (`4.800đ/tờ`)
 - **Quy trình 2 bước bắt buộc**: Luôn chạy `--mode plan` so sánh **6 phương án** (5 khổ đơn + `hybrid` phối tối ưu) và hỗ trợ thẻ `<số>tam` / `0tam` trong tên file → **gọi `ask_question`** liệt kê các phương án (phương án rẻ nhất đặt `(Recommended)`, kèm `Huỷ / Dừng tại đây` + `Other`) → mới xuất file ngang hàng `_sheet_<khogiay>` (tự tăng `_2`, `_3`... chống ghi đè). Với 1 file đơn chưa có `<số>tam`, hỏi số tấm bằng `ask_question` (4 tấm / 8 tấm / xếp đầy 1 tờ / Other).
