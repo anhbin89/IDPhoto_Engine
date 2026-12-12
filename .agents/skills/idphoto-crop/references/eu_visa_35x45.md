@@ -33,7 +33,7 @@ Khi crop cỡ `3.5x4.5`, luôn chạy kèm `--verify-grid <scratch_dir>` để x
 
 ## 4. Checklist cảnh báo rủi ro hồ sơ Schengen (Compliance Pre-Check)
 Trong quá trình kiểm tra ảnh, **vẫn xuất ảnh bình thường** nhưng **cảnh báo rõ cho người dùng** nếu phát hiện bất kỳ rủi ro nào sau đây:
-- **Phông nền**: không phải màu sáng đồng đều (trắng ngà `#fafafa` hoặc xám rất nhạt), ví dụ khách chọn phông xanh `#04a5d3` hoặc nền còn bóng đổ.
+- **Phông nền**: không phải màu trắng tinh đồng đều (`#ffffff`), ví dụ khách chọn phông xanh `#04a5d3` hoặc nền còn bóng đổ.
 - **Kính mắt**: có phản chiếu/lóa ánh sáng trên tròng kính, tròng kính có màu, hoặc gọng kính che một phần mắt/lông mày *(khuyên chụp không đeo kính cho Visa Châu Âu)*.
 - **Biểu cảm & tư thế**: cười hở răng, miệng không khép kín, nheo mắt, mặt xoay nghiêng không chính diện.
 - **Tóc & phụ kiện**: tóc mái che mắt/lông mày, tai nghe, mũ (trừ lý do tôn giáo vẫn phải lộ rõ khuôn mặt từ cằm đến trán).

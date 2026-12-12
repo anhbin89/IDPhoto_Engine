@@ -11,11 +11,8 @@ Stage 2 Local Auto-Crop & 3-Preview Script for IDPhoto_Engine (`idphoto-crop`).
     * 4x6_hc  -> 4.0 x 6.0 cm @ 600 DPI (945 x 1417 px) — Hộ chiếu Việt Nam:
                  2D head+face area default 75% (3 previews: 75% / 70% / 65%),
                  eye line at 2:3 (40% from top = 24mm top / 36mm bottom),
-                 studio white backdrop normalized smoothly to exact #fafafa
-                 (warns clearly if backdrop is colored; emits VN Passport checklist).
-    * All sizes -> Any bright near-white studio backdrop is normalized smoothly to exact
-                   #fafafa (RGB 250, 250, 250) while protecting hair edges & white shirts;
-                   colored backdrops (e.g. #04a5d3) remain untouched.
+                 white backdrop #ffffff rendered by Nano Banana in Stage 1
+                 (no script backdrop pixel alteration; warns clearly if backdrop is colored).
     * 5x5     -> 5.08 x 5.08 cm @ 300 DPI (600 x 600 px) — US Visa
     * 3.5x4.5 -> 3.50 x 4.50 cm @ 600 DPI (827 x 1063 px) — EU / Schengen Visa
                  (34.5mm head / 3.0mm top margin)
@@ -561,71 +558,6 @@ def detect_portrait_landmarks(img: Image.Image) -> PortraitLandmarks:
     )
 
 
-STUDIO_WHITE_FAFAFA = (250, 250, 250)  # Exact #fafafa studio white for all white-backdrop ID photos
-
-
-def normalize_white_backdrop_to_fafafa(img: Image.Image) -> Tuple[Image.Image, dict]:
-    """
-    For ALL ID photo sizes (2x3, 3x4, 4x6 regular, 4x6_hc VN Passport, 3.5x4.5, 5x5, RxC):
-    If the image already has a bright near-white studio backdrop (#e1e1e1-#ffffff),
-    smoothly normalize ONLY the edge-connected backdrop to exact #fafafa (250, 250, 250)
-    while preserving natural hair edges, face, and white shirts (never touching eyes/teeth).
-    If backdrop is colored (e.g. #04a5d3), leave pixels 100% untouched.
-    """
-    rgb = np.asarray(img, dtype=np.uint8)
-    h, w = rgb.shape[:2]
-    bg_rgb, bg_uniform, bg_is_white = analyze_backdrop(rgb)
-
-    meta = {
-        "backdrop_rgb": list(bg_rgb),
-        "backdrop_is_white": bg_is_white,
-        "target_white_hex": "#fafafa",
-        "normalized_to_fafafa": False,
-    }
-    if not bg_is_white:
-        return img, meta
-
-    # Fast-path skip if upper corners are already exact #fafafa (250, 250, 250) and uniform
-    if bg_uniform and all(abs(c - 250) <= 1 for c in bg_rgb):
-        meta["normalized_to_fafafa"] = True
-        return img, meta
-
-    # Compute flood-fill on a fast working copy (max 640px) seeded strictly from top & upper side borders
-    max_side = max(h, w)
-    scale = 640.0 / max_side if max_side > 640 else 1.0
-    sw, sh = max(16, round(w * scale)), max(16, round(h * scale))
-    small = cv2.resize(rgb, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else rgb.copy()
-
-    # Build edge-connected mask using floodFill with tight tolerance so white shirt collars stay protected
-    ff_mask = np.zeros((sh + 2, sw + 2), dtype=np.uint8)
-    work = small.copy()
-    tol = (14, 14, 14)
-    flags = 4 | (255 << 8) | cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE
-
-    seeds: List[Tuple[int, int]] = []
-    for x in np.linspace(2, sw - 3, 15, dtype=int):
-        seeds.append((int(x), 2))
-    for y in np.linspace(4, int(sh * 0.62), 10, dtype=int):
-        seeds.append((2, int(y)))
-        seeds.append((sw - 3, int(y)))
-
-    for sx, sy in seeds:
-        px = small[sy, sx]
-        if int(min(px)) >= 218 and (int(max(px)) - int(min(px))) <= 22:
-            if ff_mask[sy + 1, sx + 1] == 0:
-                cv2.floodFill(work, ff_mask, (sx, sy), (250, 250, 250), tol, tol, flags)
-
-    # Fast uint8/uint16 fixed-point blend toward exact #fafafa (250, 250, 250)
-    bg_mask_u8 = cv2.GaussianBlur(ff_mask[1:-1, 1:-1], (5, 5), 0)
-    if scale < 1.0:
-        bg_mask_u8 = cv2.resize(bg_mask_u8, (w, h), interpolation=cv2.INTER_LINEAR)
-
-    a16 = bg_mask_u8.astype(np.uint16)[:, :, None]
-    out_u8 = ((rgb.astype(np.uint16) * (255 - a16) + 250 * a16 + 127) // 255).astype(np.uint8)
-    meta["normalized_to_fafafa"] = True
-    return Image.fromarray(out_u8, mode="RGB"), meta
-
-
 def sample_edge_color(img: Image.Image) -> Tuple[int, int, int]:
     """Sample median color from upper studio corners for rotation/padding fill."""
     rgb = np.asarray(img, dtype=np.uint8)
@@ -1039,7 +971,7 @@ def render_single_variant(
             target_face_area=f_area,
             eye_ratio_top=eye_top,
         )
-        pad_col = STUDIO_WHITE_FAFAFA if landmarks.backdrop_is_white else None
+        pad_col = None
     elif spec["framing_mode"] == "us_visa_5x5" and explicit_box is None:
         h_ratio = head_ratio_override if head_ratio_override is not None else variant["head_ratio"]
         eye_bot = variant.get("eye_from_bottom", 0.590)
@@ -1053,7 +985,7 @@ def render_single_variant(
             head_ratio=h_ratio,
             eye_from_bottom=eye_bot,
         )
-        pad_col = STUDIO_WHITE_FAFAFA if landmarks.backdrop_is_white else None
+        pad_col = None
     else:
         h_ratio = head_ratio_override if head_ratio_override is not None else variant["head_ratio"]
         t_margin = top_margin_override if top_margin_override is not None else variant["top_margin"]
@@ -1072,7 +1004,7 @@ def render_single_variant(
             "target_head_mm": round(h_ratio * spec["height_cm"] * 10.0, 2),
             "target_top_margin_mm": round(t_margin * spec["height_cm"] * 10.0, 2),
         }
-        pad_col = STUDIO_WHITE_FAFAFA if landmarks.backdrop_is_white else None
+        pad_col = None
 
     cropped, was_padded, bot_warn = crop_with_smart_pad(
         img=img,
@@ -1454,7 +1386,7 @@ def main() -> None:
         "--no-pure-white",
         dest="no_pure_white",
         action="store_true",
-        help="Disable auto #fafafa normalization on white-backdrop photos.",
+        help="Deprecated no-op flag (white backdrop #ffffff is handled in Stage 1 by Nano Banana).",
     )
 
     # Optional manual landmark overrides (when omitted, fast local OpenCV auto-detection is used!)
@@ -1534,28 +1466,25 @@ def main() -> None:
         )
         lm.center_x, lm.head_top, lm.chin_y, lm.eye_y = new_cx, new_ht, new_cy, new_ey
 
-        # Normalize bright near-white studio backdrop to exact #fafafa (250, 250, 250) for ALL sizes
+        # Keep 100% original backdrop pixels rendered by Nano Banana in Stage 1 (no script color alteration)
         bg_meta: dict = {
             "backdrop_rgb": list(lm.backdrop_rgb),
             "backdrop_is_white": lm.backdrop_is_white,
-            "target_white_hex": "#fafafa",
-            "normalized_to_fafafa": False,
+            "target_white_hex": "#ffffff",
         }
-        if not args.no_pure_white and lm.backdrop_is_white:
-            img_straight, bg_meta = normalize_white_backdrop_to_fafafa(img_straight)
 
         if has_vn_passport and not lm.backdrop_is_white:
             w_msg = (
-                f"Phông nền ảnh gốc là RGB {list(lm.backdrop_rgb)} (không phải nền trắng #fafafa). "
-                "Hộ chiếu Việt Nam yêu cầu phông nền trắng #fafafa — nên chạy lại GĐ1 với phông trắng."
+                f"Phông nền ảnh gốc là RGB {list(lm.backdrop_rgb)} (không phải nền trắng #ffffff). "
+                "Hộ chiếu Việt Nam yêu cầu phông nền trắng tinh #ffffff — nên chạy lại GĐ1 với phông trắng."
             )
             file_warnings.append(w_msg)
             print(f"[CẢNH BÁO] {img_path.name}: {w_msg}", file=sys.stderr)
 
         if has_us_visa and not lm.backdrop_is_white:
             w_us = (
-                f"Phông nền ảnh gốc là RGB {list(lm.backdrop_rgb)} (không phải nền trắng #fafafa). "
-                "Visa Mỹ 5x5 yêu cầu nền trắng #fafafa và không đeo kính."
+                f"Phông nền ảnh gốc là RGB {list(lm.backdrop_rgb)} (không phải nền trắng #ffffff). "
+                "Visa Mỹ 5x5 yêu cầu nền trắng #ffffff và không đeo kính."
             )
             file_warnings.append(w_us)
             print(f"[CẢNH BÁO] {img_path.name}: {w_us}", file=sys.stderr)

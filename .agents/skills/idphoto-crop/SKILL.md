@@ -6,8 +6,9 @@ description: >-
   ID photos (tengoc_retouch.jpg or TenFolder_retouch/) into one or multiple print-ready ID photo
   sizes in cm — including 2x3 @ 900 DPI (709x1063 px), regular 4x6 vs Vietnamese Passport 4x6_hc
   (4x6 cm @ 600 DPI, 2D face area 75%/70%/65% previews, 2:3 eye line), 5x5 US Visa (5.08x5.08 cm
-  @ 300 DPI, <=240KB), 3.5x4.5 EU/Schengen Visa, 3x4, and custom RxC @ 600 DPI — normalizing all
-  white-backdrop photos smoothly to exact #fafafa and outputting sRGB Baseline JPEG quality=100, subsampling=0.
+  @ 300 DPI, <=240KB), 3.5x4.5 EU/Schengen Visa, 3x4, and custom RxC @ 600 DPI — preserving 100%
+  original Nano Banana backdrop pixels (#ffffff white rendered in Stage 1) and outputting sRGB
+  Baseline JPEG quality=100, subsampling=0.
 ---
 
 # Stage 2: ID Photo Crop — Local Auto-Crop & 3-Preview (`idphoto-crop`)
@@ -22,16 +23,16 @@ This skill handles **Stage 2** of the IDPhoto_Engine pipeline using **100% local
 | :--- | :--- | :---: | :---: | :--- | :--- |
 | **`2x3`** | **`2.0 × 3.0 cm`** | **900** | **`709 × 1063 px`** | `1. Mặc định (56%)` · `2. -10% (50.4%)` · `3. +10% (61.6%)` | Ảnh thẻ 2×3 VN (**900 DPI** siêu nét; khi ráp sheet GĐ3 tự quy đổi đúng `2.0×3.0 cm` @ 300 DPI) |
 | `3x4` | `3.0 × 4.0 cm` | 600 | `709 × 945 px` | `1. Mặc định (56%)` · `2. -10% (50.4%)` · `3. +10% (61.6%)` | Ảnh thẻ 3×4 VN |
-| `4x6` | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` | `1. Mặc định (54%)` · `2. -10% (48.6%)` · `3. +10% (59.4%)` | **Ảnh thẻ 4×6 thường** *(dùng mặc định khi user chỉ nói `"4x6"` mà không nhắc hộ chiếu)*, phông trắng `#fafafa` |
-| **`4x6_hc`** | **`4.0 × 6.0 cm`** | **600** | **`945 × 1417 px`** | **`1. 75% (Mặc định)` · `2. 70%` · `3. 65%`** *(diện tích 2D đầu+mặt)* | **Hộ chiếu Việt Nam** *(CHỈ dùng khi user nhắc rõ `"4x6 hộ chiếu"` / `"hộ chiếu VN"` / `"4x6_hc"`)* — mắt `2:3` (`40%` từ mép trên), phông trắng **`#fafafa`**, lộ 2 tai, đầu trần, không kính — xem [vn_passport_4x6.md](./references/vn_passport_4x6.md) |
-| **`3.5x4.5`** | **`3.5 × 4.5 cm`** | **600** | **`827 × 1063 px`** | **`1. Mặc định 34.5mm` · `2. -10% 32.0mm` · `3. +10% 36.0mm`** *(kẹp chuẩn EU 32–36 mm)* | **Visa Châu Âu / Schengen**, phông trắng `#fafafa` — xem [eu_visa_35x45.md](./references/eu_visa_35x45.md) |
-| **`5x5`** | **`5.08 × 5.08 cm`** | **300** | **`600 × 600 px`** | **`1. Mặc định 1.29in (64.5%)` · `2. -10% 1.16in (58.1%)` · `3. +10% 1.37in (68.5%)`** *(kẹp chuẩn Mỹ 50–69%)* | **Visa Mỹ (`2×2 in`)** — mắt từ đáy `1.18 in` (`59%`), phông trắng **`#fafafa`**, không kính, tự giữ `quality=100` nếu `≤ 240 KB` (hạ nhẹ nếu vượt) — xem [us_visa_5x5.md](./references/us_visa_5x5.md) |
+| `4x6` | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` | `1. Mặc định (54%)` · `2. -10% (48.6%)` · `3. +10% (59.4%)` | **Ảnh thẻ 4×6 thường** *(dùng mặc định khi user chỉ nói `"4x6"` mà không nhắc hộ chiếu)*, phông trắng `#ffffff` |
+| **`4x6_hc`** | **`4.0 × 6.0 cm`** | **600** | **`945 × 1417 px`** | **`1. 75% (Mặc định)` · `2. 70%` · `3. 65%`** *(diện tích 2D đầu+mặt)* | **Hộ chiếu Việt Nam** *(CHỈ dùng khi user nhắc rõ `"4x6 hộ chiếu"` / `"hộ chiếu VN"` / `"4x6_hc"`)* — mắt `2:3` (`40%` từ mép trên), phông trắng tinh **`#ffffff`**, lộ 2 tai, đầu trần, không kính — xem [vn_passport_4x6.md](./references/vn_passport_4x6.md) |
+| **`3.5x4.5`** | **`3.5 × 4.5 cm`** | **600** | **`827 × 1063 px`** | **`1. Mặc định 34.5mm` · `2. -10% 32.0mm` · `3. +10% 36.0mm`** *(kẹp chuẩn EU 32–36 mm)* | **Visa Châu Âu / Schengen**, phông trắng `#ffffff` — xem [eu_visa_35x45.md](./references/eu_visa_35x45.md) |
+| **`5x5`** | **`5.08 × 5.08 cm`** | **300** | **`600 × 600 px`** | **`1. Mặc định 1.29in (64.5%)` · `2. -10% 1.16in (58.1%)` · `3. +10% 1.37in (68.5%)`** *(kẹp chuẩn Mỹ 50–69%)* | **Visa Mỹ (`2×2 in`)** — mắt từ đáy `1.18 in` (`59%`), phông trắng **`#ffffff`**, không kính, tự giữ `quality=100` nếu `≤ 240 KB` (hạ nhẹ nếu vượt) — xem [us_visa_5x5.md](./references/us_visa_5x5.md) |
 | Custom `RxC` | `R × C cm` | 600 | `round(R/2.54*600) × round(C/2.54*600)` | `1. Mặc định (56%)` · `2. -10% (50.4%)` · `3. +10% (61.6%)` | Ví dụ `3.3x4.8`, `4x5` |
 
-> **Phân biệt bắt buộc `4x6` thường vs `4x6_hc` Hộ chiếu VN & chuẩn phông trắng `#fafafa`**:
+> **Phân biệt bắt buộc `4x6` thường vs `4x6_hc` Hộ chiếu VN & chuẩn phông trắng `#ffffff`**:
 > - **User chỉ nói `"4x6"`** (không đề cập `"4x6 hộ chiếu"` / `"hộ chiếu VN"` / `"4x6_hc"`) → **LUÔN dùng `4x6` thường** (`*_4x6.jpg`).
 > - **User đề cập rõ `"4x6 hộ chiếu"` / `"hộ chiếu VN"` / `"hộ chiếu Việt Nam"` / `"4x6_hc"`** → mới dùng **`4x6_hc`** (`*_4x6_hc.jpg`).
-> - **Mọi ảnh thẻ phông trắng** (cả `4x6` thường, `4x6_hc`, `2x3`, `3x4`, `3.5x4.5`, `5x5`) đều được `crop_idphoto.py` chuẩn hóa mượt vùng nền trắng sáng về **chính xác `#fafafa` (`RGB 250, 250, 250`)** (bảo vệ viền tóc & áo sơ mi trắng; nền màu như xanh `#04a5d3` giữ nguyên).
+> - **Phông trắng tinh `#ffffff` (`RGB 255, 255, 255`)**: do model Nano Banana xử lý trực tiếp ở GĐ1; `crop_idphoto.py` **giữ nguyên 100% pixel nền gốc** (không chỉnh màu nền bằng script, chỉ in cảnh báo nếu ảnh nền màu được crop sang `4x6_hc` hoặc `5x5`).
 
 Users may select **one or multiple sizes in a single run** (e.g., `4x6_hc` and `3x4` at once).
 
@@ -40,7 +41,7 @@ Users may select **one or multiple sizes in a single run** (e.g., `4x6_hc` and `
 If the user has not yet selected Stage 2 size(s), ask via `ask_question` with `is_multi_select: true`:
 - `3x4 (3×4 cm @ 600 DPI)`
 - `4x6 (Ảnh thẻ 4×6 cm thường @ 600 DPI — mặc định khi không làm hộ chiếu)`
-- `4x6_hc (Hộ chiếu Việt Nam 4×6 cm @ 600 DPI — mặt 75%/70%/65%, mắt 2:3, nền #fafafa)`
+- `4x6_hc (Hộ chiếu Việt Nam 4×6 cm @ 600 DPI — mặt 75%/70%/65%, mắt 2:3, nền #ffffff)`
 - `2x3 (2×3 cm @ 900 DPI)`
 - `3.5x4.5 (Visa Châu Âu 35×45 mm @ 600 DPI — đầu 34.5 mm, lề trên 3 mm)`
 - `5x5 (Visa Mỹ 2×2 in @ 300 DPI — đầu 1.29in, mắt đáy 1.18in, ≤ 240 KB)`

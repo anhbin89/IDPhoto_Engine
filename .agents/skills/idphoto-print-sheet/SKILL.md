@@ -63,7 +63,7 @@ Script thực thi: [make_print_sheet.py](./scripts/make_print_sheet.py) (dùng c
 
 ## Quy chuẩn kỹ thuật (`300 DPI`, `sRGB`, `Baseline JPEG Quality 100`)
 
-- **Nền sheet**: xám nhạt **`#CCCCCC`** (`RGB 204, 204, 204`) giúp tách rõ mép ảnh thẻ phông trắng `#fafafa`.
+- **Nền sheet**: xám nhạt **`#CCCCCC`** (`RGB 204, 204, 204`) giúp tách rõ mép ảnh thẻ phông trắng `#ffffff`.
 - **Lề mép & khe cắt tự động co giãn (`0.20 → 0.05 cm`, bước `0.05 cm`)**: mặc định ưu tiên rộng nhất `0.20 cm`, chỉ hạ xuống `0.15 / 0.10 / 0.05 cm` (`--min-margin`) khi thực sự giảm chi phí/số tờ; tờ còn dư chỗ tự nới rộng lề tối đa. Có thể khóa cứng bằng `--margin` / `--gap`.
 - **Thứ tự ưu tiên bố cục**: Rẻ nhất → Ít tờ nhất → Lề/khe rộng nhất → Gom block lưới thẳng cùng kích thước/cùng file gốc, **căn giữa mặc định trên từng tờ giấy** để phần viền xám `#CCCCCC` cân đối đều các bên (thêm `--top-left` nếu muốn dồn góc trên-trái) → fallback 2D Bin Packing (**MaxRects**). Giữ nguyên các ngoại lệ sát mép chuẩn (`2×6x9` trên `9x12.7`, `2×9x12.7` trên `12.7x18`, `4×6x9` trên `12.7x18`, `2×10x15` trên `15x21`, `5×6x9` trên `15x21`).
 - **Chuẩn màu & xuất file**: chuyển đổi ICC sang **sRGB (RGB 8-bit)** bằng **Relative Colorimetric + Black Point Compensation (BPC)** qua `.agents/lib/color_srgb.py` (fast-path bỏ qua chuyển đổi thừa khi ảnh đã mang đúng sRGB ICC); xuất **Baseline JPEG (`progressive=False`)**, `quality=100`, `subsampling=0`, `dpi=(300, 300)` (hoặc `--dpi 600`), nhúng `sRGB ICC`. Tuyệt đối không sửa/ghi đè ảnh gốc và **không chạy thêm lệnh kiểm tra ICC thủ công rời rạc** trước hoặc sau khi chạy script.
