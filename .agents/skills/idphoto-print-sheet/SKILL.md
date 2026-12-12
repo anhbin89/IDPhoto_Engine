@@ -36,9 +36,10 @@ Script thực thi: [make_print_sheet.py](./scripts/make_print_sheet.py) (dùng c
   - Có từ **2 cụm `<số>tam`** trở lên trong cùng 1 tên file: báo lỗi và dừng để người dùng sửa tên (hoặc chạy kèm `--ignore-qty`).
 - Kích thước vật lý (`cm`) luôn đọc chính xác từ `pixel / DPI_file × 2.54` rồi resample về sheet **`300 DPI`** (`709×1063 @ 900 DPI` → `2.0×3.0 cm` = `236×354 px @ 300 DPI`; `709×945 @ 600 DPI` → `3.0×4.0 cm` = `354×472 px @ 300 DPI`; `827×1063 @ 600 DPI` → `3.5×4.5 cm` = `414×532 px @ 300 DPI`; `600×600 @ 300 DPI` → `5.08×5.08 cm` = `600×600 px @ 300 DPI`). Báo cáo `--mode plan` luôn in rõ bảng quy đổi này và cảnh báo nếu file đầu vào bị thiếu metadata DPI.
 
-## Quy trình bắt buộc (2 bước)
+## Quy trình chuẩn (2 bước ở chế độ Mặc định — hoặc 1 bước chạy thẳng khi Làm gấp)
 
-**Tuyệt đối không tự ý xuất file ngay ở lần chạy đầu tiên** (trừ khi người dùng đã chỉ định rõ cả số lượng lẫn khổ giấy/phương án muốn xuất ngay).
+- **Chế độ Chạy Một Mạch / Làm Gấp**: Khi người dùng đã chỉ định rõ số lượng tấm (`--copies N`, `--fill <khogiay>`, hoặc thẻ `<số>tam`) **VÀ** chỉ định rõ khổ giấy (VD `all-10x15`, `hybrid`) hoặc yêu cầu `"khổ rẻ nhất"` / `"không cần preview"` (`--mode auto`), **chạy thẳng 1 lệnh xuất sheet luôn** bằng `.venv/bin/python` mà không dừng ở `--mode plan`!
+- **Chế độ Mặc định**: Không tự ý xuất file ngay ở lần chạy đầu tiên — chạy `--mode plan` để so sánh 6 phương án trước rồi cho người dùng bấm chọn qua `ask_question`.
 
 ### Trường hợp A — Đầu vào là 1 File ảnh đơn (`anh1_retouch_3x4.jpg`)
 1. Nếu tên file chưa có `<số>tam` và người dùng chưa nêu số tấm: **bắt buộc hỏi bằng `ask_question`** (không hỏi chay bằng chữ) với các nút gọn: `Xếp sheet — 4 tấm (Recommended)`, `Xếp sheet — 8 tấm`, `Xếp đầy 1 tờ (tự chọn khổ in)`, `Dừng tại đây` *(có sẵn ô `Other` để nhập số tấm khác như `6 tấm`, `12 tấm`)*. Nếu người dùng chọn `Xếp đầy 1 tờ`, gọi tiếp `ask_question` chọn khổ (`9x12.7`, `10x15`, `11x15`, `12.7x18`, `15x21`).
@@ -88,6 +89,6 @@ python3 .agents/skills/idphoto-print-sheet/scripts/make_print_sheet.py "<duong_d
   --min-margin 0.05 --dpi 300 --quality 100 --top-left --ignore-qty
 ```
 
-## Xác minh sau khi xuất
-1. Mở tờ sheet vừa xuất bằng `read_file` để kiểm tra trực quan: không mất ảnh, mép cắt trên nền `#CCCCCC` rõ ràng, thẳng hàng gọn gàng.
-2. Báo cáo kèm link file/thư mục ngang hàng, tổng số tờ từng khổ, tổng số tấm đã ghép, tổng chi phí in (VND), `DPI` và `sRGB`.
+## Xác minh sau khi xuất (Tốc độ cao)
+1. Đọc trực tiếp thông số kết quả từ log/JSON của `make_print_sheet.py` (**không** cần tốn thêm lượt gọi `read_file` mở lại tờ sheet nặng trừ khi có cảnh báo bất thường hoặc người dùng yêu cầu xem trực tiếp tờ sheet trong chat — nếu người dùng muốn xem trong chat thì copy sang `<artifact_dir>/sheet_preview.jpg` và nhúng `![Sheet in](<artifact_dir>/sheet_preview.jpg)`).
+2. Báo cáo kèm link file/thư mục ngang hàng, tổng số tờ từng khổ, tổng số tấm đã ghép, tổng chi phí in (VND), `300 DPI` và `sRGB`.

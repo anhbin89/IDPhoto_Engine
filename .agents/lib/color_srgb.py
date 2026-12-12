@@ -81,6 +81,29 @@ def is_pipeline_srgb_icc(icc_bytes: bytes | None) -> bool:
     return icc_bytes[:24] == SRGB_ICC_BYTES[:24] and icc_bytes[36:] == SRGB_ICC_BYTES[36:]
 
 
+def is_standard_srgb_icc(icc_bytes: bytes | None) -> bool:
+    """
+    Kiểm tra nhanh xem ICC profile có phải sRGB chuẩn hay không (bao gồm cả ICC của pipeline,
+    Apple ColorSync sRGB, Windows/IEC 61966-2.1 sRGB, máy ảnh / Nano Banana sRGB).
+    Dùng để bỏ qua bước `profileToProfile` dư thừa khi ảnh đầu vào đã là RGB sRGB.
+    """
+    if not icc_bytes:
+        return False
+    if is_pipeline_srgb_icc(icc_bytes):
+        return True
+    # Header ICC chuẩn có chữ ký không gian màu ở offset [16:20] là b"RGB "
+    if len(icc_bytes) < 128 or icc_bytes[16:20] != b"RGB ":
+        return False
+    try:
+        prof = ImageCms.ImageCmsProfile(io.BytesIO(icc_bytes))
+        desc = (ImageCms.getProfileDescription(prof) or "").strip().lower()
+        if "srgb" in desc and "linear" not in desc and "p3" not in desc and "adobe" not in desc:
+            return True
+    except Exception:
+        return False
+    return False
+
+
 def describe_icc_profile(icc_bytes: bytes | None) -> str:
     """Đọc tên mô tả ngắn gọn của ICC profile (chỉ dùng cho log khi cần)."""
     if not icc_bytes:
@@ -164,8 +187,8 @@ def convert_to_srgb_rgb(
     rgb: Image.Image | None = None
 
     if icc_bytes:
-        # Fast-path an toàn tuyệt đối cho ảnh RGB đã mang đúng ICC sRGB của pipeline
-        if working.mode == "RGB" and is_pipeline_srgb_icc(icc_bytes):
+        # Fast-path: bỏ qua profileToProfile nếu ảnh RGB đã mang bất kỳ ICC sRGB chuẩn nào
+        if working.mode == "RGB" and is_standard_srgb_icc(icc_bytes):
             rgb = working
         else:
             try:

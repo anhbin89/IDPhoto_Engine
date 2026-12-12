@@ -28,12 +28,15 @@ Stage 2 Local Auto-Crop & 3-Preview Script for IDPhoto_Engine (`idphoto-crop`).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import math
 import os
 import re
+import shutil
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,6 +94,39 @@ SIZE_ALIASES: Dict[str, str] = {
 }
 
 US_VISA_MAX_BYTES = 238_000  # Safe margin under DS-160 / DV 240 KB limit (both SI 240kB & IEC 240KiB)
+CROP_CACHE_DIR = Path(tempfile.gettempdir()) / "idphoto_engine_crop_cache"
+
+
+def _compute_crop_cache_key(
+    img_path: Path,
+    size_label: str,
+    dpi: int,
+    variant_id: int,
+    no_pure_white: bool,
+    allow_pad: bool,
+) -> str:
+    st = img_path.stat()
+    script_mtime = Path(__file__).stat().st_mtime_ns
+    raw = (
+        f"{img_path}|{st.st_mtime_ns}|{st.st_size}|{script_mtime}|"
+        f"{size_label}|{dpi}|v{variant_id}|npw={int(no_pure_white)}|pad={int(allow_pad)}"
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
+
+
+def _prune_crop_cache(max_entries: int = 36) -> None:
+    try:
+        if not CROP_CACHE_DIR.exists():
+            return
+        files = sorted(CROP_CACHE_DIR.glob("*"), key=lambda p: p.stat().st_mtime)
+        if len(files) > max_entries:
+            for old in files[: len(files) - max_entries]:
+                try:
+                    old.unlink()
+                except Exception:
+                    pass
+    except Exception:
+        pass
 
 
 @dataclass
@@ -546,9 +582,9 @@ def lift_near_white_backdrop_to_pure_white(img: Image.Image) -> Tuple[Image.Imag
         meta["lifted_to_pure_white"] = True
         return img, meta
 
-    # Compute flood-fill on a fast working copy (max 1000px) seeded strictly from top & upper side borders
+    # Compute flood-fill on a fast working copy (max 640px) seeded strictly from top & upper side borders
     max_side = max(h, w)
-    scale = 1000.0 / max_side if max_side > 1000 else 1.0
+    scale = 640.0 / max_side if max_side > 640 else 1.0
     sw, sh = max(16, round(w * scale)), max(16, round(h * scale))
     small = cv2.resize(rgb, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else rgb.copy()
 
@@ -559,10 +595,8 @@ def lift_near_white_backdrop_to_pure_white(img: Image.Image) -> Tuple[Image.Imag
     flags = 4 | (255 << 8) | cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE
 
     seeds: List[Tuple[int, int]] = []
-    # Top row seeds
     for x in np.linspace(2, sw - 3, 15, dtype=int):
         seeds.append((int(x), 2))
-    # Upper-left & upper-right border seeds (stop at 62% height to avoid white shirt sleeves/shoulders)
     for y in np.linspace(4, int(sh * 0.62), 10, dtype=int):
         seeds.append((2, int(y)))
         seeds.append((sw - 3, int(y)))
@@ -573,16 +607,13 @@ def lift_near_white_backdrop_to_pure_white(img: Image.Image) -> Tuple[Image.Imag
             if ff_mask[sy + 1, sx + 1] == 0:
                 cv2.floodFill(work, ff_mask, (sx, sy), (255, 255, 255), tol, tol, flags)
 
-    bg_mask = (ff_mask[1:-1, 1:-1] > 0).astype(np.float32)
-    # Softly feather hair-edge boundary (smooth +5..15 gray lift -> zero halo!)
-    bg_mask = cv2.GaussianBlur(bg_mask, (5, 5), 0)
+    # Fast uint8/uint16 fixed-point blend (avoids allocating 3 full-image float32 arrays!)
+    bg_mask_u8 = cv2.GaussianBlur(ff_mask[1:-1, 1:-1], (5, 5), 0)
     if scale < 1.0:
-        bg_mask = cv2.resize(bg_mask, (w, h), interpolation=cv2.INTER_LINEAR)
+        bg_mask_u8 = cv2.resize(bg_mask_u8, (w, h), interpolation=cv2.INTER_LINEAR)
 
-    # Also protect against lifting lower bright white shirt pixels accidentally connected
-    rgb_f = rgb.astype(np.float32)
-    out_f = rgb_f * (1.0 - bg_mask[:, :, None]) + 255.0 * bg_mask[:, :, None]
-    out_u8 = np.clip(np.rint(out_f), 0, 255).astype(np.uint8)
+    a16 = bg_mask_u8.astype(np.uint16)[:, :, None]
+    out_u8 = ((rgb.astype(np.uint16) * (255 - a16) + 255 * a16 + 127) // 255).astype(np.uint8)
     meta["lifted_to_pure_white"] = True
     return Image.fromarray(out_u8, mode="RGB"), meta
 
@@ -1057,34 +1088,101 @@ def build_1x3_preview_strip(
     preview_out: Path,
     allow_pad: bool,
     show_guides: bool = True,
+    precache_ctx: Optional[dict] = None,
 ) -> dict:
-    """Render a crisp 1x3 horizontal comparison strip of the 3 framing variants in < 0.5s."""
+    """
+    Render a crisp, lightweight 1x3 horizontal comparison strip for instant inline chat display,
+    while pre-caching all 3 print-ready variant JPEGs so the subsequent --mode crop finishes in ~20ms!
+    """
     variants = get_size_variants(spec)
-    tile_h = 720
-    tile_w = max(320, round(tile_h * (spec["width_px"] / spec["height_px"])))
-    banner_h = 74
-    gap = 16
+    tile_h = 540
+    tile_w = max(260, round(tile_h * (spec["width_px"] / spec["height_px"])))
+    banner_h = 66
+    gap = 12
 
-    font_title = _load_preview_font(22)
-    font_sub = _load_preview_font(16)
+    font_title = _load_preview_font(19)
+    font_sub = _load_preview_font(14)
     accents = [(72, 175, 255), (88, 200, 145), (255, 165, 90)]
 
     tiles: List[Image.Image] = []
     variant_summaries = []
 
+    if precache_ctx is not None:
+        CROP_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
     for var, accent in zip(variants, accents):
-        tile_img, overflow, was_padded, metrics = render_single_variant(
-            img=img,
-            landmarks=landmarks,
-            spec=spec,
-            variant=var,
-            allow_pad=allow_pad,
-            explicit_box=None,
-            head_ratio_override=None,
-            top_margin_override=None,
-            face_area_override=None,
-            output_size_override=(tile_w, tile_h),
-        )
+        if precache_ctx is not None:
+            # Render at exact print-ready target resolution once, pre-save to cache, then downscale for tile
+            full_img, overflow, was_padded, metrics = render_single_variant(
+                img=img,
+                landmarks=landmarks,
+                spec=spec,
+                variant=var,
+                allow_pad=allow_pad,
+                explicit_box=None,
+                head_ratio_override=None,
+                top_margin_override=None,
+                face_area_override=None,
+                output_size_override=None,
+            )
+            ckey = _compute_crop_cache_key(
+                img_path=precache_ctx["img_path"],
+                size_label=spec["label"],
+                dpi=spec["dpi"],
+                variant_id=var["id"],
+                no_pure_white=precache_ctx["no_pure_white"],
+                allow_pad=allow_pad,
+            )
+            c_jpg = CROP_CACHE_DIR / f"{ckey}.jpg"
+            c_meta = CROP_CACHE_DIR / f"{ckey}.json"
+            used_q, fsize_bytes, cap_applied = save_jpeg_with_optional_us_cap(
+                full_img,
+                c_jpg,
+                dpi=(spec["dpi"], spec["dpi"]),
+                explicit_quality=None,
+                enforce_us_240kb_cap=(spec["framing_mode"] == "us_visa_5x5"),
+            )
+            cached_entry = {
+                "source": str(precache_ctx["img_path"]),
+                "size_label": spec["label"],
+                "variant_used": var["name"],
+                "cm": [spec["width_cm"], spec["height_cm"]],
+                "pixels": [spec["width_px"], spec["height_px"]],
+                "dpi": [spec["dpi"], spec["dpi"]],
+                "icc_profile": "sRGB",
+                "format": "JPEG (Baseline, 4:4:4)",
+                "quality": used_q,
+                "ds160_240kb_cap_applied": cap_applied,
+                "face_detected": landmarks.face_detected,
+                "eyes_detected": landmarks.eyes_detected,
+                "rotation_deg": precache_ctx["applied_rot"],
+                "framing_warning": overflow,
+                "was_padded": was_padded,
+                "file_size_bytes": fsize_bytes,
+                "file_size_kb": round(fsize_bytes / 1024.0, 1),
+                "cached_from_preview": True,
+                **metrics,
+            }
+            if spec["framing_mode"] == "vn_passport_2d":
+                cached_entry["vn_passport_backdrop"] = precache_ctx["vn_meta"]
+            if precache_ctx["f_warns"]:
+                cached_entry["warnings"] = precache_ctx["f_warns"]
+            c_meta.write_text(json.dumps(cached_entry, ensure_ascii=False), encoding="utf-8")
+
+            tile_img = full_img.resize((tile_w, tile_h), Image.Resampling.BILINEAR)
+        else:
+            tile_img, overflow, was_padded, metrics = render_single_variant(
+                img=img,
+                landmarks=landmarks,
+                spec=spec,
+                variant=var,
+                allow_pad=allow_pad,
+                explicit_box=None,
+                head_ratio_override=None,
+                top_margin_override=None,
+                face_area_override=None,
+                output_size_override=(tile_w, tile_h),
+            )
 
         if show_guides:
             draw_g = ImageDraw.Draw(tile_img)
@@ -1125,8 +1223,8 @@ def build_1x3_preview_strip(
         canvas_tile = Image.new("RGB", (tile_w, tile_h + banner_h), (34, 38, 46))
         canvas_tile.paste(tile_img, (0, banner_h))
         draw_b = ImageDraw.Draw(canvas_tile)
-        draw_b.rectangle([(0, 0), (10, banner_h)], fill=accent)
-        draw_b.text((20, 10), var["name"], fill=(252, 252, 252), font=font_title)
+        draw_b.rectangle([(0, 0), (8, banner_h)], fill=accent)
+        draw_b.text((16, 8), var["name"], fill=(252, 252, 252), font=font_title)
 
         if spec["framing_mode"] == "vn_passport_2d":
             sub_txt = (
@@ -1139,7 +1237,7 @@ def build_1x3_preview_strip(
             )
         else:
             sub_txt = f"Đầu: {metrics['target_head_mm']}mm | Lề trên: {metrics['target_top_margin_mm']}mm"
-        draw_b.text((20, 42), sub_txt, fill=(195, 205, 218), font=font_sub)
+        draw_b.text((16, 38), sub_txt, fill=(195, 205, 218), font=font_sub)
 
         tiles.append(canvas_tile)
         variant_summaries.append(
@@ -1159,7 +1257,8 @@ def build_1x3_preview_strip(
     for i, tile in enumerate(tiles):
         grid.paste(tile, (gap + i * (tile_w + gap), gap))
 
-    save_jpeg_srgb(grid, preview_out, dpi=(150, 150), quality=94)
+    save_jpeg_srgb(grid, preview_out, dpi=(150, 150), quality=88)
+    _prune_crop_cache()
     return {
         "size_label": spec["label"],
         "preview_path": str(preview_out),
@@ -1452,6 +1551,17 @@ def main() -> None:
         sample_path = images[idx]
 
         img_std, img_vn, lm, applied_rot, f_warns, vn_meta = prepare_image_and_landmarks(sample_path)
+        precache_ctx = (
+            {
+                "img_path": sample_path,
+                "no_pure_white": args.no_pure_white,
+                "applied_rot": applied_rot,
+                "vn_meta": vn_meta,
+                "f_warns": f_warns,
+            }
+            if input_path.is_file()
+            else None
+        )
         previews = []
         for spec in size_specs:
             if len(size_specs) == 1 and preview_target.suffix.lower() in {".jpg", ".jpeg", ".png"}:
@@ -1466,6 +1576,7 @@ def main() -> None:
                 preview_out=p_out,
                 allow_pad=args.allow_pad,
                 show_guides=not args.no_guides,
+                precache_ctx=precache_ctx,
             )
             previews.append(p_info)
 
@@ -1492,9 +1603,76 @@ def main() -> None:
         print(json.dumps(out_payload, ensure_ascii=False, indent=2))
         return
 
-    # --- MODE 2: FAST LOCAL CROP EXPORT ---
+    # --- MODE 2: FAST LOCAL CROP EXPORT (with instant ~5ms preview-cache hit!) ---
     results = []
     all_warnings: List[str] = []
+
+    has_manual_override = any(
+        x is not None
+        for x in (
+            face_area_override,
+            args.quality,
+            args.center_x,
+            args.head_top,
+            args.chin_y,
+            args.eye_y,
+            args.head_ratio,
+            args.top_margin_ratio,
+            manual_left_eye,
+            manual_right_eye,
+            args.rotate_deg,
+            explicit_box,
+            verify_grid_target,
+        )
+    )
+
+    if input_path.is_file() and not has_manual_override:
+        single_img = images[0]
+        cached_hits = []
+        for spec in size_specs:
+            ckey = _compute_crop_cache_key(
+                img_path=single_img,
+                size_label=spec["label"],
+                dpi=spec["dpi"],
+                variant_id=args.variant,
+                no_pure_white=args.no_pure_white,
+                allow_pad=args.allow_pad,
+            )
+            c_jpg = CROP_CACHE_DIR / f"{ckey}.jpg"
+            c_meta = CROP_CACHE_DIR / f"{ckey}.json"
+            if c_jpg.exists() and c_meta.exists():
+                cached_hits.append((spec, c_jpg, c_meta))
+            else:
+                cached_hits = []
+                break
+
+        if len(cached_hits) == len(size_specs):
+            for spec, c_jpg, c_meta in cached_hits:
+                out_path = resolve_output_path(input_path, single_img, spec["label"], output_dir_override)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(c_jpg, out_path)
+                entry = json.loads(c_meta.read_text(encoding="utf-8"))
+                entry["output"] = str(out_path)
+                for w_msg in entry.get("warnings", []):
+                    all_warnings.append(f"{single_img.name}: {w_msg}")
+                results.append(entry)
+
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            print(
+                json.dumps(
+                    {
+                        "mode": "crop",
+                        "cache_hit": True,
+                        "count": len(results),
+                        "elapsed_ms": elapsed_ms,
+                        "warnings": all_warnings,
+                        "outputs": results,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return
 
     for img_path in images:
         img_std, img_vn, lm, applied_rot, f_warns, vn_meta = prepare_image_and_landmarks(img_path)

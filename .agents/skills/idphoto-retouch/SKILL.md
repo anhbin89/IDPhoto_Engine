@@ -1,17 +1,19 @@
 ---
 name: idphoto-retouch
 description: >-
-  Use this skill for Stage 1 of IDPhoto_Engine: converting input photos (single file or folder)
-  to sRGB, asking the user for backdrop color (#fafafa, #04a5d3, custom hex, or keep original),
-  outfit option (keep original, white dress shirt, or custom), and retouch preset, then retouching
-  via the image-generator subagent with soft low-contrast Vietnamese studio beauty lighting while
-  strictly preserving identity and original pixel dimensions (output named tengoc_retouch.jpg,
-  quality=100, subsampling=0, sRGB).
+  Use this skill for Stage 1 of IDPhoto_Engine: fast sRGB/<=2MB staging (only converting when
+  non-sRGB or untagged >2MB, resizing >2MB files to 2048px optimal Nano Banana ceiling), asking
+  backdrop/outfit/retouch options (or running straight through in Express One-Shot mode when all
+  options + "no preview" are specified), retouching via image-generator with Vietnamese studio
+  beauty lighting while preserving full wide framing, and saving tengoc_retouch.jpg at Nano
+  Banana's native resolution (no artificial upscaling, quality=100, subsampling=0, sRGB).
 ---
 
 # Stage 1: ID Photo Retouch (`idphoto-retouch`)
 
-This skill handles **Stage 1** of the IDPhoto_Engine pipeline: pre-converting input images to sRGB, inspecting the subject visually, performing Vietnamese studio-grade retouching + backdrop/outfit edits via the `image-generator` subagent, and finalizing outputs at the **exact original pixel dimensions** as `tengoc_retouch.jpg`.
+This skill handles **Stage 1** of the IDPhoto_Engine pipeline: fast smart staging (`<= 2 MB` / `2048 px` optimal ceiling for Nano Banana), visual pre-inspection, Vietnamese studio-grade retouching + backdrop/outfit edits via the `image-generator` subagent, and finalizing outputs at **Nano Banana's native resolution** (never upscaling back to oversized 24–45 MP camera files and never cropping) as `tengoc_retouch.jpg`.
+
+> **Express One-Shot Mode (Khách làm gấp)**: If the user's initial prompt already specifies the needed choices (backdrop, outfit, target crop size, etc. — defaulting to `Chuẩn Studio` retouch if omitted) AND states `"không cần preview"` / `"ko preview"` / `"chạy thẳng"` / `"làm gấp"`, skip all intermediate `ask_question` stops and run Stage 1 → Stage 2 (`idphoto-crop --mode crop --variant 1`) → Stage 3 (if print sheet requested) straight through in one uninterrupted flow!
 
 ## Step 1: Collect Stage 1 Configuration (Mandatory)
 
@@ -39,17 +41,17 @@ If the input is a **folder** with multiple photos, apply the chosen settings to 
 Run [prep_srgb.py](./scripts/prep_srgb.py) on the user's input path (file or folder). Always stage working copies inside the project workspace under `.tmp_staging/<job_name>` (so the `image-generator` subagent always has direct read permission on the first try — delete `.tmp_staging` cleanly right after Step 4 completes):
 
 ```bash
-python3 .agents/skills/idphoto-retouch/scripts/prep_srgb.py \
+.venv/bin/python .agents/skills/idphoto-retouch/scripts/prep_srgb.py \
   --input "/path/to/input_file_or_folder" \
   --work-dir "/Users/anhbin/Pictures/Project/IDPhoto_Engine/.tmp_staging/<job_name>"
 ```
 
-What `prep_srgb.py` does (using shared `.agents/lib/image_io.py` & `.agents/lib/color_srgb.py`, auto-using `.venv`, UTF-8, `MAX_IMAGE_PIXELS=None`):
-- Discovers all supported images (`.psd`, `.psb`, `.jpg`, `.jpeg`, `.jfif`, `.png`, `.webp`, `.tif`, `.tiff`, `.bmp`, `.gif`, `.heic`, `.heif`) recursively for folders, skipping hidden files/dirs (`.*`, `._*`) and system junk (`.DS_Store`, `Thumbs.db`, `desktop.ini`).
-- Decodes HEIC/HEIF via `pillow-heif` (with macOS `sips` fallback) and PSD/PSB via `psd-tools`.
-- Applies EXIF orientation (`exif_transpose`) so `(width, height)` is the true display orientation.
-- Normalizes any input color space (`Display P3`, `Adobe RGB`, `CMYK`, `LAB`, `Grayscale`, `16-bit`, alpha channels...) to **sRGB (RGB 8-bit)** using **Relative Colorimetric + BPC** (fast-path skipping redundant transforms when already pipeline sRGB; untagged RGB/Grayscale treated as sRGB; untagged CMYK via system CMYK profile; alpha flattened onto `#FFFFFF` after color conversion; corrupt ICC falls back with warning without halting batch).
-- Saves staged Baseline JPEG (`quality=100`, `subsampling=0`, `progressive=False`, `sRGB ICC`) and writes `<work-dir>/manifest.json`.
+What `prep_srgb.py` does (using shared `.agents/lib/image_io.py` & `.agents/lib/color_srgb.py`):
+- **Zero-Decode Bypass (`~2 ms`)**: If an input `.jpg`/`.jpeg` is **`<= 2 MB`**, upright EXIF (`Orientation=1`), `RGB` mode, and already `sRGB` (or untagged RGB `<= 2 MB`), it copies bytes directly to staging without decoding or re-saving!
+- **Smart Resize + sRGB Convert (`> 2 MB` or non-sRGB / non-JPEG / EXIF-rotated)**:
+  - Only converts color when non-sRGB (`Display P3`, `Adobe RGB`, `CMYK`, `LAB`, `Grayscale`, alpha...) or untagged `> 2 MB`.
+  - Whenever file size **`> 2 MB`** and long edge `> 2048 px`, resizes down to **`2048 px`** (Nano Banana's optimal processing ceiling) **before** running ICC `profileToProfile` (making color conversion & AI upload up to 10× faster).
+- Writes `<work-dir>/manifest.json` with original `(width, height)` aspect reference and compact `staged_srgb_path`.
 
 > **Không kiểm tra ICC thủ công rời rạc**: Không chạy thêm lệnh kiểm tra ICC trước hoặc sau `prep_srgb.py` — script đã tự động chuẩn hóa và nhúng `sRGB ICC` trong 1 lượt.
 
@@ -94,12 +96,12 @@ When the user requests a tweak after reviewing `v1`:
 
 > **Tip for folders (batch)**: Process in small parallel subagent batches (2–3 at a time) and track each file's AI output path.
 
-## Step 4: Finalize Full-Frame Uncropped Output, sRGB & Quality=100
+## Step 4: Finalize Native Nano Banana Resolution (No Upscaling, No Cropping, sRGB & Quality=100)
 
-Run [finalize_retouch.py](./scripts/finalize_retouch.py) to finalize each AI-edited image **WITHOUT EVER CROPPING** (if AI aspect ratio drifts slightly, it smoothly pads uniform top/side backdrop to match `(width, height)`, or preserves the full uncropped AI aspect ratio with a warning when shoulders touch side edges), normalize via shared `.agents/lib/color_srgb.py` (Relative Colorimetric + BPC), and save to `target_output_path` (`tengoc_retouch.jpg`) as **Baseline JPEG** (`progressive=False`, `quality=100`, `subsampling=0`, embedded `sRGB ICC`, preserved DPI). Do **not** run extra standalone commands to inspect ICC afterward — rely directly on the script's JSON output.
+Run [finalize_retouch.py](./scripts/finalize_retouch.py) to save each AI-edited image at **Nano Banana's native resolution** (capped reasonably at `2400 px` long edge if ever larger — **NEVER upscaling back to old huge camera dimensions** and **NEVER cropping**; `--width` and `--height` are used strictly as aspect-ratio reference for smooth top/side backdrop padding if AI ratio drifted slightly), saving to `target_output_path` (`tengoc_retouch.jpg`) as **Baseline JPEG** (`progressive=False`, `quality=100`, `subsampling=0`, embedded `sRGB ICC`, preserved DPI):
 
 ```bash
-python3 .agents/skills/idphoto-retouch/scripts/finalize_retouch.py \
+.venv/bin/python .agents/skills/idphoto-retouch/scripts/finalize_retouch.py \
   --ai-image "<ai_generated_image_path>" \
   --target-output "/path/to/tengoc_retouch.jpg" \
   --width <original_width> \
@@ -107,21 +109,22 @@ python3 .agents/skills/idphoto-retouch/scripts/finalize_retouch.py \
   --dpi <original_dpi_or_300>
 ```
 
-After finalizing, remove `/Users/anhbin/Pictures/Project/IDPhoto_Engine/.tmp_staging` so the workspace stays spotless.
+After finalizing, remove `/Users/anhbin/Pictures/Project/IDPhoto_Engine/.tmp_staging` (and copy a quick preview copy of `tengoc_retouch.jpg` into `<artifact_dir>/retouch_preview.jpg` if displaying inline in chat).
 
-## Step 5: Visual Inspection, Anti-Crop Verification & Mandatory Checkpoint
+## Step 5: Visual Inspection & Checkpoint (or Express Continuation)
 
-1. Visually inspect the finalized `*_retouch.jpg` image(s) using `read_file` and compare against the original framing:
-   - **Full-Frame Anti-Crop Check**: Verify headroom above hair and width of shoulders/torso match the original wide framing (no accidental AI zoom-in or cropped margins; check `framing_drift_warning` from JSON). If the AI zoomed in tightly and cut headroom/shoulders, regenerate cleanly before presenting!
-   - Subject identity & distinctive moles are 100% preserved.
-   - Lighting is soft and flattering (no harsh wrinkle contrast), face & neck skin tones match cleanly, blemishes/eye bags are appropriately softened without looking plastic.
-   - Hair edges blend naturally against the studio backdrop and exposed roots/flyaways look clean.
-   - Shirt collar/shoulders (if swapped) look natural, symmetric, and free of leftover necklace artifacts.
-2. **STOP, report & ask via `ask_question` (NEVER ask in plain text)**:
-   - Provide clickable links to all `*_retouch.jpg` output files (plus verified dimensions `W × H`, `DPI`, `sRGB`, `quality=100`).
-   - Immediately call `ask_question` (so the user clicks to continue or uses `Other` to submit revision notes without typing "tiếp"/"dừng" into chat):
-     - `Duyệt → Xem preview Làm mịn da (GĐ1.5) (Recommended)`
-     - `Duyệt → Bỏ qua làm mịn da, Crop ngay (GĐ2)`
+1. Visually inspect the finalized `*_retouch.jpg` image(s) using `read_file`:
+   - **Full-Frame Anti-Crop Check**: Verify headroom above hair and width of shoulders/torso match the original wide framing (no accidental AI zoom-in). If zoomed/cropped tightly, regenerate cleanly!
+   - Subject identity, natural eyelashes, soft studio lighting, hair edges, and shirt collar look natural.
+2. **If Express One-Shot Mode is active** (user already provided crop size(s) and asked for no preview):
+   - Proceed **immediately** without stopping into **Stage 2 (`idphoto-crop --mode crop --variant 1`)** (and Stage 3 if requested)!
+3. **Otherwise (Default Interactive Mode — STOP, display inline & ask via `ask_question`)**:
+   - Copy `tengoc_retouch.jpg` (or representative sample) to `<artifact_dir>/retouch_preview.jpg` and embed `![Kết quả Retouch](<artifact_dir>/retouch_preview.jpg)` directly in your chat message so the image renders inline right inside the chat window, alongside clickable `[tengoc_retouch.jpg](file:///...)` link + verified dimensions.
+   - Immediately call `ask_question` (`is_multi_select: true`) bundling Stage 1 approval + Stage 2 target crop size selection in 1 click *(user can type retouch revision notes in `Other` to trigger a `v2` pass)*:
+     - `Duyệt → Crop 3x4 (3×4 cm @ 600 DPI) (Recommended)`
+     - `Duyệt → Crop 4x6 (Ảnh thẻ 4×6 cm @ 600 DPI)`
+     - `Duyệt → Crop 4x6_hc (Hộ chiếu VN 4×6 @ 600 DPI — mặt 75%, nền #ffffff)`
+     - `Duyệt → Crop 2x3 (2×3 cm @ 900 DPI)`
+     - `Duyệt → Crop 3.5x4.5 (Visa Châu Âu @ 600 DPI)`
+     - `Duyệt → Crop 5x5 (Visa Mỹ 2×2 in @ 300 DPI, ≤ 240 KB)`
      - `Dừng tại đây (chỉ giữ ảnh Retouch)`
-     - *(User can type specific retouch tweaks in `Other` to trigger a `v2` pass.)*
-   - Follow the user's choice immediately (`idphoto_smoothskin` preview, direct `idphoto-crop`, stop cleanly, or `v2` refinement).

@@ -1,18 +1,20 @@
 ---
 name: idphoto-crop
 description: >-
-  Use this skill for Stage 2 of IDPhoto_Engine: fast local OpenCV auto-framing, 1x3 comparison
-  preview, and cropping of Stage 1/1.5 ID photos (tengoc_retouch.jpg or tengoc_retouch_smoothskin.jpg)
-  into one or multiple print-ready ID photo sizes in cm — including 2x3 @ 900 DPI (709x1063 px),
-  Vietnamese Passport 4x6_hc (4x6 cm @ 600 DPI, 2D face area 75%/70%/65% previews, 2:3 eye line,
-  pure #ffffff backdrop), 5x5 US Visa (5.08x5.08 cm @ 300 DPI), 3.5x4.5 EU/Schengen Visa
-  (34.5mm head / 3.0mm top @ 600 DPI), 3x4, 4x6, and custom RxC @ 600 DPI — outputting sRGB
-  Baseline JPEG quality=100, subsampling=0.
+  Use this skill for Stage 2 of IDPhoto_Engine: fast local OpenCV auto-framing (<0.3s), instant
+  inline-chat 1x3 comparison preview with pre-rendered ~20ms export cache, and cropping of Stage 1
+  ID photos (tengoc_retouch.jpg or TenFolder_retouch/) into one or multiple print-ready ID photo
+  sizes in cm — including 2x3 @ 900 DPI (709x1063 px), Vietnamese Passport 4x6_hc (4x6 cm @ 600 DPI,
+  2D face area 75%/70%/65% previews, 2:3 eye line, pure #ffffff backdrop), 5x5 US Visa (5.08x5.08 cm
+  @ 300 DPI, <=240KB), 3.5x4.5 EU/Schengen Visa, 3x4, 4x6, and custom RxC @ 600 DPI — outputting
+  sRGB Baseline JPEG quality=100, subsampling=0.
 ---
 
 # Stage 2: ID Photo Crop — Local Auto-Crop & 3-Preview (`idphoto-crop`)
 
-This skill handles **Stage 2** of the IDPhoto_Engine pipeline using **100% local OpenCV landmark detection (`< 0.5s/photo`)** to frame and crop approved Stage 1 (`*_retouch.jpg`) or Stage 1.5 (`*_retouch_smoothskin.jpg`) images into exact physical `cm` print dimensions with proper DPI, sRGB ICC (`.agents/lib/color_srgb.py` & `.agents/lib/image_io.py`, auto `.venv`), and Baseline JPEG (`progressive=False`, `quality=100`, `subsampling=0`).
+This skill handles **Stage 2** of the IDPhoto_Engine pipeline using **100% local OpenCV landmark detection (`< 0.3s/photo`) + pre-rendered ~20ms preview cache** to frame and crop approved Stage 1 (`*_retouch.jpg`) images into exact physical `cm` print dimensions with proper DPI, sRGB ICC (`.agents/lib/color_srgb.py` & `.agents/lib/image_io.py`), and Baseline JPEG (`progressive=False`, `quality=100`, `subsampling=0`).
+
+> **Express One-Shot Mode (Khách làm gấp)**: If the user requested `"không cần preview"` / `"ko preview"` / `"chạy thẳng"` / `"làm gấp"`, **skip Step 2 (`--mode preview`) completely** and run **Step 3 (`--mode crop --variant 1`)** directly!
 
 ## Supported Sizes & Mandatory DPI / Framing Specs
 
@@ -54,14 +56,16 @@ Run [crop_idphoto.py](./scripts/crop_idphoto.py) directly with `--mode preview` 
 ```
 *(When previewing multiple sizes at once, pass a directory to `--preview-out <artifact_dir>/crop_previews`.)*
 
-What `--mode preview` does locally in `< 0.5s`:
+What `--mode preview` does locally in `< 0.3s`:
 1. Detects face, paired eyes (auto-levels head roll to `0.0°`), exact hair crown, chin bottom, and ear-to-ear head width using OpenCV 4.14 + LAB studio backdrop analysis.
-2. For `4x6_hc`: computes exact **2D head+face area** frames at **`75%` (default) / `70%` / `65%`** with eye line locked at **`2:3`** (`24 mm` top / `36 mm` bottom), smoothly lifts near-white backdrop (`#f0f0f0–#fafafa`) to pure **`#ffffff`** (protecting hair & white shirts), and warns if backdrop is colored.
-3. Saves a single crisp **1×3 horizontal preview strip** inside `<artifact_dir>/` (zero junk next to user files!) showing all 3 framing options with real measured metrics on top banners.
+2. Pre-renders and caches all 3 full-DPI print-ready JPEGs (`v1`, `v2`, `v3`) in `/tmp/idphoto_engine_crop_cache/` so the subsequent `--mode crop` finishes in **`~20 ms`** without re-decoding or re-detecting!
+3. Saves a compact, crisp **1×3 horizontal preview strip** (`~100–140 KB`) inside `<artifact_dir>/crop_preview_<size>.jpg` (MUST be inside `<artifact_dir>/` so Antigravity renders it inline in chat!).
 
 Next (still in the same turn):
-1. Quickly inspect the generated preview image via `read_file` ONLY if `face_detected: false` or `warnings` is non-empty (otherwise present it straight to the user!).
-2. Show clickable link (and embed `![Preview 3 khung crop](<artifact_dir>/crop_preview_....jpg)`) + any compliance warnings (for `4x6_hc`: remind VN Passport checklist — straight gaze, both ears visible, bare head, no glasses, pure white `#ffffff` backdrop; for `3.5x4.5`: Schengen checklist).
+1. Do **NOT** call `read_file` on the preview unless `face_detected: false` or `warnings` is non-empty (saves an entire LLM round-trip!).
+2. **Embed the preview image directly inline in your chat message** using its absolute artifact path on its own line right above `ask_question`:
+   `![Preview 3 khung crop](/Users/anhbin/.gemini/antigravity/brain/<conversation-id>/crop_preview_4x6_hc.jpg)`
+   (plus clickable `[Mở ảnh lớn](file://...)` link and any VN Passport / US Visa / Schengen compliance notes).
 3. **Immediately call `ask_question`** to let the user pick one of the 3 options:
    - For **`4x6_hc`**:
      - `1. 75% (Mặc định — chuẩn Hộ chiếu VN) (Recommended)`
@@ -92,12 +96,12 @@ Run `crop_idphoto.py --mode crop` passing the chosen `--variant 1|2|3` (or `--fa
 Only pass `--center-x`, `--head-top`, `--chin-y`, `--eye-y`, `--left-eye`, `--right-eye`, `--rotate-deg`, `--head-ratio`, `--top-margin-ratio`, `--face-area`, `--allow-pad`, or `--verify-grid` if auto-detection missed (`face_detected: false`) or the user explicitly requests a fine tweak.
 
 ### Naming Rules Enforced Automatically
-- Single file `/dir/tengoc_retouch.jpg` (or `tengoc_retouch_smoothskin.jpg`) + `4x6_hc` → `/dir/tengoc_retouch_4x6_hc.jpg` (or `/dir/tengoc_retouch_smoothskin_4x6_hc.jpg`)
-- Folder `/dir/KhachA_retouch/` (or `KhachA_retouch_smoothskin/`) + `4x6_hc` → `/dir/KhachA_retouch_4x6_hc/anh1_retouch_4x6_hc.jpg`
+- Single file `/dir/tengoc_retouch.jpg` + `4x6_hc` → `/dir/tengoc_retouch_4x6_hc.jpg`
+- Folder `/dir/KhachA_retouch/` + `4x6_hc` → `/dir/KhachA_retouch_4x6_hc/anh1_retouch_4x6_hc.jpg`
 
-## Step 4: Final Report & Stage 3 Transition
+## Step 4: Final Report & Stage 3 Transition (No Redundant `read_file`!)
 
-1. Confirm directly from `crop_idphoto.py`'s JSON output (do **not** run extra standalone ICC check commands and do **not** run redundant multi-turn grid loops — `.agents/lib/color_srgb.py` already enforces sRGB ICC + Baseline JPEG `quality=100`, `subsampling=0`, `progressive=False` in one pass):
+1. Confirm directly from `crop_idphoto.py`'s JSON output (do **NOT** call `read_file` on the exported JPEG unless `warnings` occurred, and do **not** run extra standalone ICC check commands):
    - Exact pixel dimensions (`709×1063 @ 900 DPI` for `2x3`; `945×1417 @ 600 DPI` for `4x6_hc` / `4x6`; `827×1063 @ 600 DPI` for `3.5x4.5`; `600×600 @ 300 DPI` for `5x5`).
    - `icc_profile: sRGB`, `JPEG (Baseline, 4:4:4)`, `quality=100`, plus `elapsed_ms`.
 2. Present clickable file links + verified spec summary (+ any VN Passport / Schengen compliance warnings if applicable), then **immediately call `ask_question`** to transition to **Stage 3 (`idphoto-print-sheet`)** (NEVER ask in plain text):

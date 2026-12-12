@@ -1,43 +1,44 @@
 ---
-description: Quy tắc bắt buộc cho dự án xử lý ảnh thẻ IDPhoto_Engine (sRGB, quality=100, quy trình 2 giai đoạn retouch/crop và xếp khổ in).
+description: Quy tắc bắt buộc cho dự án xử lý ảnh thẻ IDPhoto_Engine (sRGB thông minh, quality=100, quy trình 3 giai đoạn tốc độ cao & chế độ chạy một mạch cho khách làm gấp).
 ---
 
 # IDPhoto_Engine — Quy tắc xử lý ảnh thẻ
 
 Tất cả các tác vụ xử lý ảnh trong dự án này **bắt buộc** tuân thủ các quy tắc dưới đây.
 
-## 1. Quy chuẩn màu sắc, chất lượng xuất & tương thích đa nền tảng
-- **Chuẩn hóa không gian màu sang `sRGB`:**
-  - Mọi ảnh đầu vào ở bất kỳ không gian màu nào (`Display P3`, `Adobe RGB`, `CMYK`, `LAB`, `Grayscale`, `16-bit`...) đều phải được chuyển đổi sang **`sRGB` (RGB 8-bit)** bằng ICC profile thực sự với chế độ **Relative Colorimetric + Black Point Compensation (BPC)** (kèm áp dụng đúng hướng xoay EXIF) trước khi xử lý hoặc xuất file; **không** chỉ gọi `.convert("RGB")` bỏ qua ICC gốc.
-  - Mọi ảnh hoặc sheet xuất ra ở tất cả các giai đoạn đều bắt buộc **nhúng ICC profile `sRGB`** (`icc_profile`) để đảm bảo hiển thị và in đúng màu.
+## 1. Quy chuẩn màu sắc, độ phân giải tối ưu, chất lượng xuất & đa nền tảng
+- **Chuẩn hóa không gian màu sang `sRGB` thông minh & tốc độ cao:**
+  - **Chỉ chạy chuyển đổi màu / giải mã lại ở bước chuẩn bị GĐ1 (`prep_srgb.py`) khi thực sự cần**:
+    - File `.jpg`/`.jpeg` có dung lượng **`≤ 2 MB`**, đúng chiều EXIF (`Orientation=1`), mode `RGB` và **đã gắn ICC `sRGB` (hoặc thiếu ICC profile nhưng `≤ 2 MB`)** → copy thẳng nguyên file sang staging (`~2 ms`, không giải mã hay nén lại thừa).
+    - **Chỉ convert/xử lý lại** khi ảnh **không phải `sRGB`** (`Display P3`, `Adobe RGB`, `CMYK`, `LAB`, `Grayscale`, `16-bit`, có kênh alpha...), **hoặc thiếu ICC profile và file `> 2 MB`**, hoặc file **`> 2 MB`**, hoặc định dạng khác JPEG (`.heic`, `.psd`, `.png`, `.tif`, `.webp`...) / xoay EXIF.
+    - **Khi file đầu vào `> 2 MB`**: tự động thu gọn về độ phân giải tối ưu của Nano Banana (**cạnh dài tối đa `2048 px`**) **trước** khi chuyển đổi ICC sang `sRGB` (giúp bước đổi màu và tải ảnh lên AI nhanh gấp ~8–10 lần, tránh xử lý dư thừa).
+  - Khi cần chuyển đổi không gian màu: bắt buộc dùng ICC profile thực sự với chế độ **Relative Colorimetric + Black Point Compensation (BPC)** qua `.agents/lib/color_srgb.py` (tự động bỏ qua `profileToProfile` khi ảnh `RGB` đã mang bất kỳ ICC `sRGB` chuẩn nào).
   - Xử lý các trường hợp biên:
-    - Ảnh RGB/Grayscale không gắn ICC (untagged): mặc định coi là `sRGB` (không biến đổi màu thừa) và nhúng ICC `sRGB` khi lưu.
+    - Ảnh RGB/Grayscale không gắn ICC (untagged): mặc định coi là `sRGB` (không biến đổi màu thừa) và nhúng ICC `sRGB` khi lưu file đầu ra.
     - Ảnh CMYK không gắn ICC: chuyển sang `sRGB` qua profile CMYK hệ thống (macOS ColorSync / Windows RSWOP), chỉ fallback `convert("RGB")` kèm cảnh báo nếu không có/lỗi.
     - Ảnh có kênh trong suốt (`RGBA`, `LA`, `P` có alpha): chuyển đổi màu sang `sRGB` trước rồi ghép lên nền trắng (`#FFFFFF`).
     - Nếu ICC profile gốc bị hỏng hoặc không tương thích: fallback sang chuyển đổi mặc định và in cảnh báo (không dừng cả lô).
-  - Các script Python trong dự án ưu tiên dùng chung module `.agents/lib/color_srgb.py` (tích hợp fast-path bỏ qua chuyển đổi thừa khi ảnh RGB đã mang đúng ICC `sRGB` của pipeline).
-  - **Không chạy bước kiểm tra ICC thủ công rời rạc**: Việc chuẩn hóa ICC → `sRGB` và nhúng `sRGB ICC` đầu ra đã được các script xử lý tự động 1 lần qua `.agents/lib/color_srgb.py`. **Tuyệt đối không** tốn thêm lệnh/lượt chạy `python3 -c`, `sips`, `exiftool`... trước hoặc sau script chỉ để soi ICC — chỉ đọc log/JSON của script.
+  - Mọi ảnh hoặc sheet xuất ra ở tất cả các giai đoạn (GĐ1, GĐ2, GĐ3) đều bắt buộc **nhúng ICC profile `sRGB`** (`icc_profile`).
+  - **Không chạy bước kiểm tra ICC thủ công rời rạc**: Tuyệt đối không tốn thêm lệnh `python3 -c`, `sips`, `exiftool`... trước hoặc sau script chỉ để soi ICC — chỉ đọc JSON/log trả về từ script.
+- **Độ phân giải hợp lý cho file `*_retouch.jpg` (Giai đoạn 1):**
+  - Lưu trực tiếp ở **độ phân giải nguyên bản do Nano Banana sinh ra** (giới hạn trần hợp lý tối đa `2400 px` cạnh dài nếu lớn hơn); **tuyệt đối KHÔNG phóng to ngược về kích thước ảnh máy cơ cũ (24–45 MP)** để tránh làm nặng file và làm chậm các bước sau, đồng thời **tuyệt đối KHÔNG crop**.
 - **Chất lượng xuất JPEG mặc định là `quality=100`:**
-  - Mọi ảnh hoặc sheet JPEG xuất ra ở tất cả các giai đoạn (GĐ1 Retouch, GĐ2 Crop, GĐ3 Print Sheet) bắt buộc sử dụng **`quality=100`**, chroma subsampling **`4:4:4` (`subsampling=0`)** và định dạng **Baseline JPEG (`progressive=False`)** để đảm bảo chất lượng in cao nhất và tương thích tối đa với mọi máy rọi/máy in lab.
-  - Chỉ được dùng mức `quality` khác `100` khi người dùng yêu cầu rõ.
-  - Gắn đúng metadata **DPI** theo bảng kích thước ở Mục 4 (GĐ2) và Mục 5 (GĐ3).
+  - Mọi ảnh hoặc sheet JPEG xuất ra ở cả 3 giai đoạn (GĐ1 Retouch, GĐ2 Crop, GĐ3 Print Sheet) bắt buộc dùng **`quality=100`** *(riêng `5x5` tự hạ nhẹ nếu vượt `240 KB` cho DS-160)*, chroma subsampling **`4:4:4` (`subsampling=0`)** và **Baseline JPEG (`progressive=False`)**, gắn đúng metadata **DPI** theo Mục 4 & Mục 5.
+  - Chỉ dùng mức `quality` khác `100` khi người dùng yêu cầu rõ.
 - **Tương thích đa nền tảng (`macOS` & `Windows`) & lọc file rác hệ thống:**
-  - Mọi script quét thư mục bắt buộc **bỏ qua file/thư mục ẩn và file rác hệ thống** (tên bắt đầu bằng `.` kể cả AppleDouble `._*` trên macOS/USB exFAT, cùng `Thumbs.db`, `desktop.ini`, `.DS_Store`).
-  - Mọi script Python trong dự án bắt buộc cấu hình UTF-8 cho `stdout`/`stderr`, dùng `pathlib.Path` (không hardcode dấu `/` hoặc `\`), đặt `Image.MAX_IMAGE_PIXELS = None` cho ảnh độ phân giải lớn, và luôn ưu tiên chạy bằng `.venv` của dự án (dùng chung module `.agents/lib/image_io.py`).
+  - Bỏ qua mọi file/thư mục ẩn và file rác hệ thống (`.*`, `._*`, `.DS_Store`, `Thumbs.db`, `desktop.ini`).
+  - Cấu hình UTF-8 cho `stdout`/`stderr`, dùng `pathlib.Path`, đặt `Image.MAX_IMAGE_PIXELS = None`, và **luôn gọi trực tiếp `.venv/bin/python`** (dùng chung `.agents/lib/image_io.py`).
 - **Bảo toàn file gốc**: Tuyệt đối **không bao giờ** ghi đè, xoá hoặc chỉnh sửa trực tiếp lên file/folder đầu vào.
 
-## 2. Cấu trúc Input / Output & Quy tắc đặt tên
+## 2. Cấu trúc Input / Output & Quy tắc đặt tên (3 Giai đoạn)
 Output luôn được đặt **cùng cấp ngay bên cạnh** file hoặc folder đầu vào.
 
 ### Khi Input là 1 file đơn (`/duongdan/tengoc.ext`)
-- **Giai đoạn 1 (Retouch — tuyệt đối KHÔNG crop, giữ nguyên khung rộng gốc)**:
+- **Giai đoạn 1 (Retouch — giữ nguyên khung rộng, độ phân giải nguyên bản từ Nano Banana)**:
   `/duongdan/tengoc_retouch.jpg`
-- **Giai đoạn 1.5 (Smoothskin — tuỳ chọn làm mịn da kèm preview 4 mức `Không / Nhẹ / Vừa / Mạnh`)**:
-  - Nếu chọn `Nhẹ / Vừa / Mạnh`: `/duongdan/tengoc_retouch_smoothskin.jpg` *(dùng chính file này cho GĐ2 & GĐ3)*
-  - Nếu chọn `Không`: không tạo thêm file, dùng nguyên `tengoc_retouch.jpg` cho GĐ2 & GĐ3
 - **Giai đoạn 2 (Crop theo kích thước ảnh thẻ)**:
-  `/duongdan/tengoc_retouch_<kichthuoc>.jpg` *(hoặc `/duongdan/tengoc_retouch_smoothskin_<kichthuoc>.jpg` nếu đã áp dụng GĐ1.5)*
-  *(Ví dụ: `tengoc_retouch_3x4.jpg`, `tengoc_retouch_smoothskin_3.5x4.5.jpg`)*
+  `/duongdan/tengoc_retouch_<kichthuoc>.jpg`
+  *(Ví dụ: `tengoc_retouch_2x3.jpg`, `tengoc_retouch_3x4.jpg`, `tengoc_retouch_4x6_hc.jpg`, `tengoc_retouch_5x5.jpg`)*
 - **Giai đoạn 3 (Xếp khổ giấy in — khi được yêu cầu)**:
   - File đơn 1 tờ: `/duongdan/<ten_da_crop>_sheet_<khogiay>.jpg` *(tự tăng `_2.jpg`, `_3.jpg` nếu đã tồn tại)*
   - Nhiều tờ hoặc phối nhiều khổ: `/duongdan/<ten_da_crop>_sheet_<khogiay>/` *(tự tăng `_2`, `_3` nếu đã tồn tại)*
@@ -45,64 +46,47 @@ Output luôn được đặt **cùng cấp ngay bên cạnh** file hoặc folder
 ### Khi Input là 1 folder (`/duongdan/TenFolder/`)
 Bảo toàn cấu trúc thư mục con (nếu có):
 - **Giai đoạn 1**: `/duongdan/TenFolder_retouch/` → chứa `anh1_retouch.jpg`, `anh2_retouch.jpg`...
-- **Giai đoạn 1.5 (nếu chọn làm mịn da)**: `/duongdan/TenFolder_retouch_smoothskin/` → chứa `anh1_retouch_smoothskin.jpg`, `anh2_retouch_smoothskin.jpg`...
-- **Giai đoạn 2**: `/duongdan/TenFolder_retouch_<kichthuoc>/` *(hoặc `TenFolder_retouch_smoothskin_<kichthuoc>/` nếu đã chạy GĐ1.5)*
-- **Giai đoạn 3 (khi được yêu cầu)**: `/duongdan/<TenFolder_da_crop>_sheet_<khogiay>/` *(tự tăng `_2`, `_3` nếu đã tồn tại để tuyệt đối không ghi đè lần chạy trước)*
+- **Giai đoạn 2**: `/duongdan/TenFolder_retouch_<kichthuoc>/` → chứa `anh1_retouch_<kichthuoc>.jpg`...
+- **Giai đoạn 3 (khi được yêu cầu)**: `/duongdan/<TenFolder_da_crop>_sheet_<khogiay>/` *(tự tăng `_2`, `_3` chống ghi đè)*
 
-> **Lưu ý khi người dùng kéo ảnh trực tiếp vào khung chat (`.user_uploaded/`)**: Antigravity không truyền đường dẫn thư mục thật và tên file gốc của ảnh đính kèm. Hãy nhắc nhẹ người dùng nên copy đường dẫn Finder (`Option + Cmd + C`) dán vào chat để xuất ngang hàng đúng tên gốc trên máy; không âm thầm lưu kết quả vào `.user_uploaded/` mà không báo rõ.
+> **Lưu ý khi kéo ảnh trực tiếp vào khung chat (`.user_uploaded/`)**: Nhắc nhẹ người dùng nên copy đường dẫn Finder (`Option + Cmd + C`) dán vào chat để xuất ngang hàng đúng tên gốc trên máy; không âm thầm lưu vào `.user_uploaded/` mà không báo rõ.
 
-## 3. Quy trình tương tác bắt buộc (GĐ1 → Duyệt → GĐ1.5 Smoothskin → GĐ2 Crop → Tuỳ chọn GĐ3)
+## 3. Hai chế độ vận hành: Tương tác có điểm dừng (Mặc định) & Chạy một mạch (Làm gấp)
 
-### Nguyên tắc giao diện lựa chọn (`ask_question`) ở MỌI điểm dừng
-- **Bắt buộc dùng `ask_question`** tại mọi điểm dừng duyệt hoặc chuyển giai đoạn (trước GĐ1, sau GĐ1 duyệt sang GĐ1.5/GĐ2, chọn mức làm mịn GĐ1.5, chọn kích thước crop GĐ2, sau GĐ2 hỏi sang GĐ3 Print Sheet, và sau bảng so sánh 6 phương án GĐ3) để người dùng chỉ cần **bấm chọn nút hoặc nhập nhanh vào ô `Other`** — **tuyệt đối không** hỏi chay bằng chữ rồi chờ người dùng tự gõ `"tiếp"`, `"dừng"`, `"8 tấm"`, `"hybrid"` vào khung chat.
+### A. Chế độ Chạy Một Mạch — Express One-Shot (Khi prompt từ đầu đã đủ lựa chọn + báo "không cần preview")
+- Khi người dùng ngay từ đầu đã nêu đủ lựa chọn cần thiết (VD: *phông nền + trang phục + cỡ ảnh crop [+ số tấm/khổ in sheet]*; nếu không ghi mức retouch thì mặc định dùng `Chuẩn Studio`) **VÀ** có báo **`"không cần preview"` / `"ko preview"` / `"chạy thẳng"` / `"làm gấp"`**:
+  - **KHÔNG dừng hỏi ở giữa chừng** và **bỏ qua bước tạo ảnh preview** (`--mode preview`).
+  - Chạy thẳng một mạch tới hết đúng phạm vi yêu cầu:
+    - GĐ1 (`prep_srgb` → `image-generator` → `finalize_retouch`) → GĐ2 (`crop_idphoto.py --mode crop --variant 1`) → GĐ3 (nếu có yêu cầu xếp sheet: chạy thẳng `make_print_sheet.py --copies N --mode <khổ chỉ định, hoặc auto nếu yêu cầu khổ rẻ nhất>`).
+  - Trả trọn bộ link kết quả (+ hình nhúng trực tiếp trong khung chat) ngay khi hoàn tất (mục tiêu tổng thời gian **~1–1.5 phút**).
 
-### Kích hoạt tự động bằng đường dẫn (Auto-Trigger)
-Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 1 folder ảnh** (hoặc đính kèm ảnh mà không kèm yêu cầu khác), **tự động hiểu ngay là yêu cầu xử lý ảnh thẻ** mà không cần người dùng phải gõ lệnh mở đầu:
-- Đường dẫn file/folder gốc thông thường → **tự động kích hoạt Giai đoạn 1 (`idphoto-retouch`)** và hỏi ngay cấu hình GĐ1.
-- Đường dẫn đã có hậu tố `_retouch` (VD: `tengoc_retouch.jpg` hoặc `TenFolder_retouch/`, chưa có `_smoothskin`) → **tự động chạy preview GĐ1.5 (`idphoto_smoothskin`)** để chọn làm mịn da (hoặc chọn `Không` để chuyển thẳng GĐ2 `idphoto-crop`).
-- Đường dẫn đã có hậu tố `_retouch_smoothskin` (VD: `tengoc_retouch_smoothskin.jpg` hoặc `TenFolder_retouch_smoothskin/`) → **tự động hiểu là chuyển sang Giai đoạn 2 (`idphoto-crop`)** và hỏi ngay kích thước cần crop.
-- Đường dẫn đã có hậu tố `_retouch_<kichthuoc>` hoặc `_retouch_smoothskin_<kichthuoc>` (VD: `tengoc_retouch_3x4.jpg`, `tengoc_retouch_smoothskin_3x4.jpg`) → **tự động hỏi xếp khổ giấy in Giai đoạn 3 (`idphoto-print-sheet`)**.
+### B. Chế độ Mặc định — Tương tác từng giai đoạn (Khi chưa prompt đủ thông số hoặc không báo bỏ preview)
+- **Bắt buộc dùng `ask_question`** tại mọi điểm dừng duyệt/chuyển giai đoạn để người dùng chỉ cần bấm chọn (hoặc gõ vào `Other`) — **tuyệt đối không** hỏi chay bằng chữ.
+- **Hiển thị trực tiếp hình ảnh ngay trong khung chat**:
+  - Mọi ảnh preview (và bản xem nhanh kết quả GĐ1) phải được lưu/copy vào thư mục artifact của cuộc hội thoại (`/Users/anhbin/.gemini/antigravity/brain/<conversation-id>/...`) rồi **nhúng trực tiếp bằng cú pháp `![Mô tả](/duong/dan/tuyet/doi/trong/artifact_dir/anh.jpg)` ngay trong tin nhắn chat phía trên `ask_question`** (kèm link `[Mở file gốc](file:///...)`) để hình hiện luôn trong khung chat.
+- **Kích hoạt tự động bằng đường dẫn (Auto-Trigger)**:
+  - Đường dẫn file/folder gốc → kích hoạt **Giai đoạn 1 (`idphoto-retouch`)** và hỏi cấu hình GĐ1.
+  - Đường dẫn đã có hậu tố `_retouch` (VD: `tengoc_retouch.jpg` hoặc `TenFolder_retouch/`) → chuyển thẳng sang **Giai đoạn 2 (`idphoto-crop`)** và hỏi kích thước cần crop.
+  - Đường dẫn đã có hậu tố `_retouch_<kichthuoc>` (VD: `tengoc_retouch_3x4.jpg`, `tengoc_retouch_4x6_hc.jpg`) → hỏi xếp khổ giấy in **Giai đoạn 3 (`idphoto-print-sheet`)**.
 
-### Nguyên tắc bảo toàn khung rộng ở Giai đoạn 1 (Anti-Crop Lock)
-- **Tuyệt đối KHÔNG crop hay zoom cận khung mặt ở Giai đoạn 1 (`idphoto-retouch`)**: Giữ nguyên 100% khoảng trống đỉnh đầu, toàn bộ vai/thân trên và độ rộng khung hình gốc để người dùng linh hoạt chuyển đổi sang mọi kích thước ảnh thẻ ở GĐ2 (`2x3`, `3x4`, `4x6`, `3.5x4.5`, `5x5`...).
-- Trong `finalize_retouch.py`, tuyệt đối không dùng `center-crop` khi ảnh AI hơi lệch tỉ lệ: tự mở rộng nền mượt (trên/trái/phải nếu mép là nền trơn), hoặc giữ nguyên toàn bộ khung hình AI kèm cảnh báo.
-
-### Trước khi chạy Giai đoạn 1 (Retouch)
-**LUÔN hỏi gộp 1 lần** (dùng `ask_question` hoặc tóm tắt rõ ràng nếu user chưa cung cấp đủ) các thông số sau trước khi chỉnh sửa bất kỳ ảnh nào:
-1. **Màu phông nền**:
-   - **Phông trắng**: `#fafafa`
-   - **Phông xanh**: `#04a5d3`
-   - **Màu tuỳ chọn**: người dùng nhập mã hex
-   - **Giữ nguyên nền gốc**: chỉ làm sạch/đều ánh sáng phông
-   - *Nguyên tắc render nền*: Để AI (`image-generator`) render ánh sáng studio tự nhiên bám sát mã hex mục tiêu để viền tóc mềm thật; **không** dùng Python ép phẳng pixel nền cứng.
-2. **Trang phục** *(giữ gọn đúng 3 lựa chọn)*:
-   - **Giữ nguyên áo gốc**
-   - **Áo sơ mi trắng** (lịch sự, vừa vặn theo giới tính và dáng vai chủ thể)
-   - **Áo khác tuỳ chọn** (người dùng tự mô tả)
-3. **Mức độ Retouch** *(luôn dùng ánh sáng beauty studio mềm dịu, giảm contrast gắt ở nếp nhăn, đồng đều sắc da mặt & cổ; mặc định làm đều nhẹ chân tóc bạc/nhuộm hở, tháo dây chuyền khi thay sơ mi trắng, làm sạch nám/tàn nhang nhưng giữ nốt ruồi nhận dạng; **tuyệt đối KHÔNG thêm mi giả / nối mi / chuốt mi dày dài hoặc trang điểm mắt nặng ở mọi preset trừ khi người dùng yêu cầu rõ**; kèm ghi chú thêm nếu có như khử chói kính, trắng răng nhẹ...)*:
-   - **Tự nhiên** (nhẹ — ưu tiên hồ sơ/hộ chiếu khắt khe: sáng đều, giảm ~35–40% thâm mắt, giữ tối đa nét gốc)
-   - **Chuẩn Studio** *(Mặc định)* (da sáng mịn trắng hồng nhẹ, mờ ~65–75% khuyết điểm & bọng mắt, làm mềm ~45–50% nếp nhăn gắt, tươi môi nhẹ, dọn tóc con & đều nhẹ chân tóc)
-   - **Kỹ lưỡng** (chuẩn làm đẹp tiệm ảnh VN cho hồ sơ/CV: da sáng mịn trắng hồng rõ rệt mặt & cổ, làm sạch 85–95% nám/tàn nhang/đốm nâu, giảm ~75–85% bọng mắt & mềm ~60–70% nếp nhăn nhưng vẫn giữ 100% nhận diện và kết cấu da thật)
-
-### Sau khi hoàn tất Giai đoạn 1 — Điểm dừng duyệt & Giai đoạn 1.5 (`idphoto_smoothskin`)
-- **DỪNG LẠI** sau khi xuất xong file/folder `*_retouch` (đã đối chiếu đảm bảo **không bị crop/zoom** so với ảnh gốc).
-- Hiển thị link các file `*_retouch.jpg` + thông số kỹ thuật, đồng thời **gọi ngay `ask_question`** với 3 nút bấm *(có sẵn `Other` nếu muốn ghi chú chỉnh lại Retouch)*:
-  - `Duyệt → Xem preview Làm mịn da (GĐ1.5) (Recommended)`
-  - `Duyệt → Bỏ qua làm mịn da, Crop ngay (GĐ2)`
-  - `Dừng tại đây (chỉ giữ ảnh Retouch)`
-- Khi chọn GĐ1.5 (`idphoto_smoothskin`), chạy `smooth_skin.py --mode preview` tạo ảnh preview 2×2 zoom cận mặt 4 mức (**Không / Nhẹ / Vừa *(Recommended — ~60% vân da)* / Mạnh *(~48% vân da)***) rồi gọi `ask_question` để người dùng chọn:
-  - Nếu chọn `Nhẹ` / `Vừa` / `Mạnh` → xuất `tengoc_retouch_smoothskin.jpg` (hoặc `TenFolder_retouch_smoothskin/`) và **dùng chính file/folder này** sang GĐ2 (`idphoto-crop`) & GĐ3 (`idphoto-print-sheet`).
-  - Nếu chọn `Không` → không tạo thêm file, dùng nguyên `*_retouch` sang GĐ2 (`idphoto-crop`).
-- Sau đó gọi `ask_question` (`is_multi_select: true`) để chọn **1 hoặc nhiều kích thước crop** (kèm lựa chọn `Dừng tại đây`) cho Giai đoạn 2.
-
-### Sau khi hoàn tất Giai đoạn 2 (Crop — Tự động định vị local siêu nhanh + Preview 3 khung)
-- Chạy trực tiếp `crop_idphoto.py --mode preview` (OpenCV cục bộ `< 0.5s`, **không** tự đoán tọa độ bằng nhiều vòng lặp chậm) để hiển thị ảnh preview ngang **3 khung** (`75% / 70% / 65%` với `4x6_hc`; **`Mặc định / -10% / +10%`** — có kẹp an toàn trong dải hợp lệ Visa Mỹ/EU — với tất cả các cỡ còn lại) + gọi `ask_question` cho người dùng chọn → chạy `crop_idphoto.py --mode crop --variant <1|2|3>` xuất file sạch trong 1 lệnh.
-- Báo cáo thông số từ JSON của script (`px`, `cm`, `DPI`, `sRGB`, cảnh báo điều kiện Hộ chiếu VN / Schengen nếu có) và **gọi ngay `ask_question`** để chuyển sang GĐ3 (`idphoto-print-sheet`) mà không bắt gõ chat:
-  - Với **file đơn** (chưa có `<số>tam`): gộp 1 bước gồm `Xếp sheet — 4 tấm (Recommended)`, `Xếp sheet — 8 tấm`, `Xếp đầy 1 tờ (tự chọn khổ in)`, `Crop thêm kích thước khác`, `Dừng tại đây (hoàn tất)` *(+ `Other` để nhập số tấm khác)*.
-  - Với **thư mục** (hoặc file đã có `<số>tam`): `So sánh 6 phương án xếp khổ in (GĐ3) (Recommended)`, `Crop thêm kích thước khác`, `Dừng tại đây (hoàn tất)`.
+### Chi tiết các điểm dừng ở Chế độ Mặc định
+1. **Trước Giai đoạn 1 (Retouch)** — hỏi gộp 1 lần bằng `ask_question`:
+   - **Màu phông nền**: Phông trắng `#fafafa` · Phông xanh `#04a5d3` · Giữ nguyên nền gốc · Màu tuỳ chọn (`Other`) *(AI render ánh sáng studio tự nhiên, không ép phẳng pixel bằng Python)*.
+   - **Trang phục** *(3 lựa chọn)*: Áo sơ mi trắng · Giữ nguyên áo gốc · Áo khác tuỳ chọn (`Other`).
+   - **Mức độ Retouch** *(ánh sáng beauty studio mềm dịu, đồng đều da mặt & cổ, làm đều nhẹ chân tóc, tháo dây chuyền khi thay sơ mi trắng, giữ nốt ruồi nhận dạng; **tuyệt đối KHÔNG thêm mi giả/nối mi/trang điểm mắt nặng** trừ khi yêu cầu rõ)*:
+     - **Chuẩn Studio** *(Mặc định)* · **Tự nhiên** *(hộ chiếu/visa)* · **Kỹ lưỡng** *(hồ sơ/CV)*.
+2. **Nguyên tắc bảo toàn khung rộng ở GĐ1 (Anti-Crop Lock) & Điểm dừng sau GĐ1**:
+   - Tuyệt đối KHÔNG crop hay zoom cận khung mặt ở GĐ1; `finalize_retouch.py` giữ độ phân giải nguyên bản từ Nano Banana (không phóng to về ảnh cũ, không cắt xén).
+   - Sau GĐ1: copy bản xem nhanh vào `<artifact_dir>/retouch_preview.jpg` để nhúng hiện trực tiếp trong chat + đưa link `*_retouch.jpg`, rồi **gọi ngay `ask_question` (`is_multi_select: true`)** gộp duyệt GĐ1 & chọn luôn **1 hoặc nhiều kích thước Crop GĐ2** (`3x4`, `4x6`, `4x6_hc`, `2x3`, `3.5x4.5`, `5x5`, hoặc `Dừng tại đây — chỉ giữ ảnh Retouch`, hoặc nhập yêu cầu chỉnh lại Retouch vào `Other`).
+3. **Ở Giai đoạn 2 (Crop — OpenCV local `< 0.3s` + Cache xuất tức thì `~20 ms`)**:
+   - Chạy `.venv/bin/python .agents/skills/idphoto-crop/scripts/crop_idphoto.py --mode preview` lưu ảnh preview ngang **3 khung** (`75% / 70% / 65%` với `4x6_hc`; `Mặc định / -10% / +10%` với các cỡ khác) vào `<artifact_dir>/crop_preview_<size>.jpg` *(script tự tiền lưu sẵn 3 bản crop chuẩn in vào cache)*.
+   - Nhúng `![Preview 3 khung crop](<artifact_dir>/crop_preview_<size>.jpg)` hiện trực tiếp trong chat + gọi `ask_question` chọn `1 / 2 / 3` → chạy `--mode crop --variant <1|2|3>` (lấy thẳng từ cache trong `~20 ms`, **không** gọi `read_file` mở lại ảnh sau khi xuất).
+   - Báo thông số JSON và gọi ngay `ask_question` chuyển sang GĐ3 (`Xếp sheet — 4 tấm (Recommended)` / `8 tấm` / `Xếp đầy 1 tờ` / `Crop thêm cỡ khác` / `Dừng tại đây`).
+4. **Ở Giai đoạn 3 (Print Sheet — 2 bước)**:
+   - Chạy `--mode plan` so sánh 6 phương án → gọi `ask_question` chọn phương án → xuất file sheet (`300 DPI`, `#CCCCCC`, **không** cần gọi `read_file` mở lại tờ sheet nếu script báo thành công không lỗi).
 
 ## 4. Bảng quy chuẩn kích thước & DPI (Giai đoạn 2)
-- **`2x3`**: **`2.0 × 3.0 cm @ 900 DPI`** → **`709 × 1063 px`** *(siêu nét cho khổ nhỏ; khi ráp sheet GĐ3 tự quy đổi đúng `2.0×3.0 cm` trên khổ `300 DPI`)*
+- **`2x3`**: **`2.0 × 3.0 cm @ 900 DPI`** → **`709 × 1063 px`** *(khi ráp sheet GĐ3 tự quy đổi đúng `2.0×3.0 cm` @ `300 DPI`)*
 - **`5x5`** (Visa Mỹ — 2×2 inch): **`5.08 × 5.08 cm @ 300 DPI`** → **`600 × 600 px`**
 - **Tất cả các kích thước khác**: **`600 DPI`** (`px = round(cm / 2.54 × 600)`):
 
@@ -117,19 +101,16 @@ Khi người dùng **chỉ gửi/dán đường dẫn tới 1 file ảnh hoặc 
 | Tuỳ chọn `RxC` | `R × C cm` | 600 | `round(R/2.54*600) × round(C/2.54*600)` | Tỉ lệ tuỳ chọn theo cm |
 
 ## 5. Bảng khổ giấy in chuẩn & tối ưu chi phí (Giai đoạn 3 — Print Sheet)
-- **Màu nền & căn lề Print Sheet bắt buộc**: Nền **`#CCCCCC`** (xám trung tính giúp dễ thấy mép cắt khi ảnh thẻ dùng phông trắng), **căn giữa mặc định (`center=True`)** khối ảnh trên từng tờ in để viền cân đối đều các bên.
-- **Chuẩn xuất Print Sheet**: luôn xuất sheet ở **`300 DPI`** (tự tính **kích thước vật lý `cm` từ `pixel / DPI_file × 2.54`** rồi resample về đúng kích thước vật lý trên sheet `300 DPI`, **không** dùng kích thước pixel gốc của file — VD `2x3 @ 900 DPI` → `2.0×3.0 cm` @ 300 DPI, `3.5x4.5 @ 600 DPI` → `3.5×4.5 cm` @ 300 DPI), **Baseline JPEG (`progressive=False`)**, `quality=100`, `subsampling=0`, `sRGB ICC` (Relative Colorimetric + BPC).
+- **Màu nền & căn lề Print Sheet bắt buộc**: Nền **`#CCCCCC`**, **căn giữa mặc định (`center=True`)** khối ảnh trên từng tờ in.
+- **Chuẩn xuất Print Sheet**: luôn xuất ở **`300 DPI`** (tự tính **kích thước vật lý `cm` từ `pixel / DPI_file × 2.54`** rồi resample về đúng kích thước vật lý trên sheet `300 DPI`, **không** dùng pixel gốc của file), **Baseline JPEG (`progressive=False`)**, `quality=100`, `subsampling=0`, `sRGB ICC`.
 - **5 khổ giấy in chuẩn (cm) & giá mặc định**:
   - `9x12.7` (`2.700đ/tờ`) · `10x15` (`3.200đ/tờ`) · `11x15` (`3.200đ/tờ`) · `12.7x18` (`3.700đ/tờ`) · `15x21` (`4.800đ/tờ`)
-- **Quy trình 2 bước bắt buộc**: Luôn chạy `--mode plan` so sánh **6 phương án** (5 khổ đơn + `hybrid` phối tối ưu) và hỗ trợ thẻ `<số>tam` / `0tam` trong tên file → **gọi `ask_question`** liệt kê các phương án (phương án rẻ nhất đặt `(Recommended)`, kèm `Huỷ / Dừng tại đây` + `Other`) → mới xuất file ngang hàng `_sheet_<khogiay>` (tự tăng `_2`, `_3`... chống ghi đè). Với 1 file đơn chưa có `<số>tam`, hỏi số tấm bằng `ask_question` (4 tấm / 8 tấm / xếp đầy 1 tờ / Other).
 
 ## 6. Nguyên tắc bảo toàn nhận diện (Identity Preservation)
-- Tuyệt đối giữ nguyên **100% đặc điểm nhận dạng khuôn mặt** của chủ thể: cấu trúc xương mặt, dáng mắt/mũi/miệng/tai, khoảng cách ngũ quan, nốt ruồi/đặc điểm cố định và độ tuổi tự nhiên.
-- Không làm da bệt nhựa/giả AI; luôn giữ vân da tự nhiên.
+- Tuyệt đối giữ nguyên **100% đặc điểm nhận dạng khuôn mặt** của chủ thể: cấu trúc xương mặt, dáng mắt/mũi/miệng/tai, khoảng cách ngũ quan, nốt ruồi/đặc điểm cố định và độ tuổi tự nhiên; không làm da bệt nhựa/giả AI.
 
-## 7. Skills chuyên biệt của dự án
+## 7. Skills chuyên biệt của dự án (3 Giai đoạn)
 Luôn đọc và áp dụng đúng skill tương ứng trong `.agents/skills/`:
-- **Giai đoạn 1 (Retouch + Phông + Áo — tuyệt đối không crop)**: `idphoto-retouch`
-- **Giai đoạn 1.5 (Làm mịn da chuẩn studio kèm preview 2×2 4 mức)**: `idphoto_smoothskin`
-- **Giai đoạn 2 (Crop ảnh thẻ theo cm & DPI)**: `idphoto-crop`
-- **Giai đoạn 3 (Xếp khổ giấy in nền `#CCCCCC`)**: `idphoto-print-sheet`
+- **Giai đoạn 1 (Retouch + Phông + Áo — không crop, lưu nguyên bản Nano Banana)**: `idphoto-retouch`
+- **Giai đoạn 2 (Crop ảnh thẻ local tốc độ cao + cache preview)**: `idphoto-crop`
+- **Giai đoạn 3 (Xếp khổ giấy in nền `#CCCCCC` @ `300 DPI`)**: `idphoto-print-sheet`
