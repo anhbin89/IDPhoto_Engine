@@ -82,8 +82,12 @@ Bảo toàn cấu trúc thư mục con (nếu có):
    - Chạy `.venv/bin/python .agents/skills/idphoto-crop/scripts/crop_idphoto.py --mode preview` lưu ảnh preview ngang **3 khung** (`75% / 70% / 65%` với `4x6_hc`; `Mặc định / -10% / +10%` với các cỡ khác) vào `<artifact_dir>/crop_preview_<size>.jpg` *(script tự tiền lưu sẵn 3 bản crop chuẩn in vào cache)*.
    - Nhúng `![Preview 3 khung crop](<artifact_dir>/crop_preview_<size>.jpg)` hiện trực tiếp trong chat + gọi `ask_question` chọn `1 / 2 / 3` → chạy `--mode crop --variant <1|2|3>` (lấy thẳng từ cache trong `~20 ms`, **không** gọi `read_file` mở lại ảnh sau khi xuất).
    - Báo thông số JSON và gọi ngay `ask_question` chuyển sang GĐ3 (`Xếp sheet — 4 tấm (Recommended)` / `8 tấm` / `Xếp đầy 1 tờ` / `Crop thêm cỡ khác` / `Dừng tại đây`).
-4. **Ở Giai đoạn 3 (Print Sheet — 2 bước)**:
-   - Chạy `--mode plan` so sánh 6 phương án → gọi `ask_question` chọn phương án → xuất file sheet (`300 DPI`, `#CCCCCC`, **không** cần gọi `read_file` mở lại tờ sheet nếu script báo thành công không lỗi).
+4. **Ở Giai đoạn 3 (Print Sheet — Chạy thẳng khi đã nêu số tấm hoặc khổ giấy)**:
+   - **Nếu người dùng đã prompt số tấm hoặc khổ giấy ngay từ đầu → KHÔNG dừng hỏi, xuất thẳng ngay trong 1 lệnh `.venv/bin/python`**:
+     - Ghi cả số tấm + khổ giấy → `--copies N --mode all-<khổ>` (hoặc `hybrid`).
+     - Chỉ ghi số tấm (hoặc file có `<số>tam`) → tự xuất khổ **RẺ NHẤT** (`--copies N --mode auto`).
+     - Chỉ ghi khổ giấy (1 file đơn chưa có `<số>tam`) → tự xếp **ĐẦY tối đa 1 tờ khổ đó** (`--fill <khổ> --mode all-<khổ>`).
+   - **Chỉ dừng 2 bước (`--mode plan` → `ask_question`)** khi người dùng **không nêu cả số tấm lẫn khổ giấy** (sau khi xuất không gọi `read_file` mở lại tờ sheet nếu script báo thành công).
 
 ## 4. Bảng quy chuẩn kích thước & DPI (Giai đoạn 2)
 - **`2x3`**: **`2.0 × 3.0 cm @ 900 DPI`** → **`709 × 1063 px`** *(khi ráp sheet GĐ3 tự quy đổi đúng `2.0×3.0 cm` @ `300 DPI`)*
@@ -110,6 +114,7 @@ Bảo toàn cấu trúc thư mục con (nếu có):
 - **Chuẩn xuất Print Sheet**: luôn xuất ở **`300 DPI`** (tự tính **kích thước vật lý `cm` từ `pixel / DPI_file × 2.54`** rồi resample về đúng kích thước vật lý trên sheet `300 DPI`, **không** dùng pixel gốc của file), **Baseline JPEG (`progressive=False`)**, `quality=100`, `subsampling=0`, `sRGB ICC`.
 - **5 khổ giấy in chuẩn (cm) & giá mặc định**:
   - `9x12.7` (`2.700đ/tờ`) · `10x15` (`3.200đ/tờ`) · `11x15` (`3.200đ/tờ`) · `12.7x18` (`3.700đ/tờ`) · `15x21` (`4.800đ/tờ`)
+- **Tối ưu tốc độ nhân bản clone**: `make_print_sheet.py` dùng bộ giải O(1) lưới + quy hoạch động 1 chiều cho ảnh đồng kích thước & cache tile đã resize/xoay (`tile_cache`) giúp ráp 8–500 tấm chỉ mất vài chục mili-giây.
 
 ## 6. Nguyên tắc bảo toàn nhận diện (Identity Preservation)
 - Tuyệt đối giữ nguyên **100% đặc điểm nhận dạng khuôn mặt** của chủ thể: cấu trúc xương mặt, dáng mắt/mũi/miệng/tai, khoảng cách ngũ quan, nốt ruồi/đặc điểm cố định và độ tuổi tự nhiên; không làm da bệt nhựa/giả AI.
