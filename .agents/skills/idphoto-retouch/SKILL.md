@@ -122,8 +122,8 @@ After finalizing, remove `/Users/anhbin/Pictures/Project/IDPhoto_Engine/.tmp_sta
    - Copy `tengoc_retouch.jpg` (or representative sample) to `<artifact_dir>/retouch_preview.jpg` and embed `![Kết quả Retouch](<artifact_dir>/retouch_preview.jpg)` directly in your chat message so the image renders inline right inside the chat window, alongside clickable `[tengoc_retouch.jpg](file:///...)` link + verified dimensions.
    - Immediately call `ask_question` (`is_multi_select: true`) bundling Stage 1 approval + Stage 2 target crop size selection in 1 click *(user can type retouch revision notes in `Other` to trigger a `v2` pass)*:
      - `Duyệt → Crop 3x4 (3×4 cm @ 600 DPI) (Recommended)`
-     - `Duyệt → Crop 4x6 (Ảnh thẻ 4×6 cm @ 600 DPI)`
-     - `Duyệt → Crop 4x6_hc (Hộ chiếu VN 4×6 @ 600 DPI — mặt 75%, nền #ffffff)`
+     - `Duyệt → Crop 4x6 (Ảnh thẻ 4×6 cm thường @ 600 DPI)`
+     - `Duyệt → Crop 4x6_hc (Hộ chiếu VN 4×6 @ 600 DPI — mặt 75%, nền #fafafa)`
      - `Duyệt → Crop 2x3 (2×3 cm @ 900 DPI)`
      - `Duyệt → Crop 3.5x4.5 (Visa Châu Âu @ 600 DPI)`
      - `Duyệt → Crop 5x5 (Visa Mỹ 2×2 in @ 300 DPI, ≤ 240 KB)`

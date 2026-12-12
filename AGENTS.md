@@ -71,7 +71,7 @@ Bảo toàn cấu trúc thư mục con (nếu có):
 
 ### Chi tiết các điểm dừng ở Chế độ Mặc định
 1. **Trước Giai đoạn 1 (Retouch)** — hỏi gộp 1 lần bằng `ask_question`:
-   - **Màu phông nền**: Phông trắng `#fafafa` · Phông xanh `#04a5d3` · Giữ nguyên nền gốc · Màu tuỳ chọn (`Other`) *(AI render ánh sáng studio tự nhiên, không ép phẳng pixel bằng Python)*.
+   - **Màu phông nền**: Phông trắng `#fafafa` *(chuẩn thống nhất cho MỌI ảnh thẻ phông trắng, kể cả `4x6` thường & `4x6_hc` Hộ chiếu VN — AI render ánh sáng studio tự nhiên bám `#fafafa`, sau đó `crop_idphoto.py` tự chuẩn hóa mượt vùng nền trắng về chính xác `#fafafa` [RGB 250, 250, 250] mà vẫn bảo vệ viền tóc & áo sơ mi trắng)* · Phông xanh `#04a5d3` · Giữ nguyên nền gốc · Màu tuỳ chọn (`Other`).
    - **Trang phục** *(3 lựa chọn)*: Áo sơ mi trắng · Giữ nguyên áo gốc · Áo khác tuỳ chọn (`Other`).
    - **Mức độ Retouch** *(ánh sáng beauty studio mềm dịu, đồng đều da mặt & cổ, làm đều nhẹ chân tóc, tháo dây chuyền khi thay sơ mi trắng, giữ nốt ruồi nhận dạng; **tuyệt đối KHÔNG thêm mi giả/nối mi/trang điểm mắt nặng** trừ khi yêu cầu rõ)*:
      - **Chuẩn Studio** *(Mặc định)* · **Tự nhiên** *(hộ chiếu/visa)* · **Kỹ lưỡng** *(hồ sơ/CV)*.
@@ -94,11 +94,16 @@ Bảo toàn cấu trúc thư mục con (nếu có):
 | :--- | :--- | :---: | :---: | :--- |
 | **`2x3`** | **`2.0 × 3.0 cm`** | **900** | **`709 × 1063 px`** | **Ảnh thẻ 2×3 VN (`900 DPI`)** |
 | `3x4` | `3.0 × 4.0 cm` | 600 | `709 × 945 px` | Ảnh thẻ 3×4 VN |
-| `4x6` | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` | Ảnh thẻ 4×6 hồ sơ VN |
-| **`4x6_hc`** | **`4.0 × 6.0 cm`** | **600** | **`945 × 1417 px`** | **Hộ chiếu Việt Nam**: diện tích 2D đầu+mặt `75%` (preview `75% / 70% / 65%`), mắt tỉ lệ `2:3` (`40%` từ mép trên), nền trắng `#ffffff`, nhìn thẳng, lộ 2 vành tai, đầu trần, không kính |
-| `3.5x4.5` | `3.5 × 4.5 cm` | 600 | `827 × 1063 px` | Visa Châu Âu / Schengen (`34.5 mm` đầu / `3.0 mm` lề trên) |
-| `5x5` | `5.08 × 5.08 cm` | **300** | **`600 × 600 px`** | **Visa Mỹ (`2×2 in @ 300 DPI`)**: đầu `1.29 in` (`64.5%`, dải `50–69%`), mắt từ đáy `1.18 in` (`59%`, dải `56–69%`), nền trắng/trắng ngà, không kính; giữ `quality=100` nếu `≤ 240 KB` (tự hạ nhẹ chỉ khi vượt `240 KB` để nộp DS-160) |
+| `4x6` | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` | **Ảnh thẻ 4×6 thường** *(mặc định khi user chỉ nói `"4x6"` mà không nhắc hộ chiếu)*: đầu `54%`, preview `Mặc định / -10% / +10%`, phông trắng chuẩn `#fafafa` |
+| **`4x6_hc`** | **`4.0 × 6.0 cm`** | **600** | **`945 × 1417 px`** | **Hộ chiếu Việt Nam** *(CHỈ dùng khi user nhắc rõ `"4x6 hộ chiếu"` / `"hộ chiếu VN"` / `"4x6_hc"`)*: diện tích 2D đầu+mặt `75%` (preview `75% / 70% / 65%`), mắt tỉ lệ `2:3` (`40%` từ mép trên), phông trắng chuẩn **`#fafafa`**, nhìn thẳng, lộ 2 vành tai, đầu trần, không kính |
+| `3.5x4.5` | `3.5 × 4.5 cm` | 600 | `827 × 1063 px` | Visa Châu Âu / Schengen (`34.5 mm` đầu / `3.0 mm` lề trên), phông trắng chuẩn `#fafafa` |
+| `5x5` | `5.08 × 5.08 cm` | **300** | **`600 × 600 px`** | **Visa Mỹ (`2×2 in @ 300 DPI`)**: đầu `1.29 in` (`64.5%`, dải `50–69%`), mắt từ đáy `1.18 in` (`59%`, dải `56–69%`), phông trắng chuẩn **`#fafafa`**, không kính; giữ `quality=100` nếu `≤ 240 KB` (tự hạ nhẹ chỉ khi vượt `240 KB` để nộp DS-160) |
 | Tuỳ chọn `RxC` | `R × C cm` | 600 | `round(R/2.54*600) × round(C/2.54*600)` | Tỉ lệ tuỳ chọn theo cm |
+
+> **Quy tắc phân biệt bắt buộc `4x6` thường vs `4x6_hc` Hộ chiếu VN**:
+> - Khi người dùng nói **`"4x6"` / `"ảnh 4x6"` / `"crop 4x6"`** mà **không** đề cập `"4x6 hộ chiếu"` / `"hộ chiếu VN"` / `"4x6_hc"` → **LUÔN dùng `4x6` thường** (`*_4x6.jpg`), tuyệt đối không tự chuyển sang `4x6_hc`.
+> - **CHỈ** khi người dùng đề cập rõ **`"4x6 hộ chiếu"` / `"hộ chiếu VN"` / `"hộ chiếu Việt Nam"` / `"4x6_hc"`** → mới dùng **`4x6_hc`** (`*_4x6_hc.jpg`).
+> - **Phông trắng đồng nhất `#fafafa`**: Mọi ảnh thẻ phông trắng (cả `4x6` thường, `4x6_hc` Hộ chiếu VN, `2x3`, `3x4`, `3.5x4.5`, `5x5`) đều chuẩn hóa mượt nền trắng về chính xác **`#fafafa` (`RGB 250, 250, 250`)** (không đẩy lên `#ffffff`).
 
 ## 5. Bảng khổ giấy in chuẩn & tối ưu chi phí (Giai đoạn 3 — Print Sheet)
 - **Màu nền & căn lề Print Sheet bắt buộc**: Nền **`#CCCCCC`**, **căn giữa mặc định (`center=True`)** khối ảnh trên từng tờ in.

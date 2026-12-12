@@ -11,8 +11,11 @@ Stage 2 Local Auto-Crop & 3-Preview Script for IDPhoto_Engine (`idphoto-crop`).
     * 4x6_hc  -> 4.0 x 6.0 cm @ 600 DPI (945 x 1417 px) — Hộ chiếu Việt Nam:
                  2D head+face area default 75% (3 previews: 75% / 70% / 65%),
                  eye line at 2:3 (40% from top = 24mm top / 36mm bottom),
-                 auto-lifts near-white studio backdrop smoothly to pure #ffffff
+                 studio white backdrop normalized smoothly to exact #fafafa
                  (warns clearly if backdrop is colored; emits VN Passport checklist).
+    * All sizes -> Any bright near-white studio backdrop is normalized smoothly to exact
+                   #fafafa (RGB 250, 250, 250) while protecting hair edges & white shirts;
+                   colored backdrops (e.g. #04a5d3) remain untouched.
     * 5x5     -> 5.08 x 5.08 cm @ 300 DPI (600 x 600 px) — US Visa
     * 3.5x4.5 -> 3.50 x 4.50 cm @ 600 DPI (827 x 1063 px) — EU / Schengen Visa
                  (34.5mm head / 3.0mm top margin)
@@ -558,13 +561,16 @@ def detect_portrait_landmarks(img: Image.Image) -> PortraitLandmarks:
     )
 
 
-def lift_near_white_backdrop_to_pure_white(img: Image.Image) -> Tuple[Image.Image, dict]:
+STUDIO_WHITE_FAFAFA = (250, 250, 250)  # Exact #fafafa studio white for all white-backdrop ID photos
+
+
+def normalize_white_backdrop_to_fafafa(img: Image.Image) -> Tuple[Image.Image, dict]:
     """
-    For Vietnamese Passport (4x6_hc):
-    If the image already has a bright near-white studio backdrop (#e1e1e1-#fafafa),
-    smoothly lift ONLY the edge-connected backdrop to pure #ffffff (255, 255, 255)
+    For ALL ID photo sizes (2x3, 3x4, 4x6 regular, 4x6_hc VN Passport, 3.5x4.5, 5x5, RxC):
+    If the image already has a bright near-white studio backdrop (#e1e1e1-#ffffff),
+    smoothly normalize ONLY the edge-connected backdrop to exact #fafafa (250, 250, 250)
     while preserving natural hair edges, face, and white shirts (never touching eyes/teeth).
-    If backdrop is colored (e.g. #04a5d3), leave pixels untouched and flag warning.
+    If backdrop is colored (e.g. #04a5d3), leave pixels 100% untouched.
     """
     rgb = np.asarray(img, dtype=np.uint8)
     h, w = rgb.shape[:2]
@@ -573,13 +579,15 @@ def lift_near_white_backdrop_to_pure_white(img: Image.Image) -> Tuple[Image.Imag
     meta = {
         "backdrop_rgb": list(bg_rgb),
         "backdrop_is_white": bg_is_white,
-        "lifted_to_pure_white": False,
+        "target_white_hex": "#fafafa",
+        "normalized_to_fafafa": False,
     }
     if not bg_is_white:
         return img, meta
 
-    if min(bg_rgb) >= 254 and (sum(bg_rgb) / 3.0) >= 254.5:
-        meta["lifted_to_pure_white"] = True
+    # Fast-path skip if upper corners are already exact #fafafa (250, 250, 250) and uniform
+    if bg_uniform and all(abs(c - 250) <= 1 for c in bg_rgb):
+        meta["normalized_to_fafafa"] = True
         return img, meta
 
     # Compute flood-fill on a fast working copy (max 640px) seeded strictly from top & upper side borders
@@ -605,16 +613,16 @@ def lift_near_white_backdrop_to_pure_white(img: Image.Image) -> Tuple[Image.Imag
         px = small[sy, sx]
         if int(min(px)) >= 218 and (int(max(px)) - int(min(px))) <= 22:
             if ff_mask[sy + 1, sx + 1] == 0:
-                cv2.floodFill(work, ff_mask, (sx, sy), (255, 255, 255), tol, tol, flags)
+                cv2.floodFill(work, ff_mask, (sx, sy), (250, 250, 250), tol, tol, flags)
 
-    # Fast uint8/uint16 fixed-point blend (avoids allocating 3 full-image float32 arrays!)
+    # Fast uint8/uint16 fixed-point blend toward exact #fafafa (250, 250, 250)
     bg_mask_u8 = cv2.GaussianBlur(ff_mask[1:-1, 1:-1], (5, 5), 0)
     if scale < 1.0:
         bg_mask_u8 = cv2.resize(bg_mask_u8, (w, h), interpolation=cv2.INTER_LINEAR)
 
     a16 = bg_mask_u8.astype(np.uint16)[:, :, None]
-    out_u8 = ((rgb.astype(np.uint16) * (255 - a16) + 255 * a16 + 127) // 255).astype(np.uint8)
-    meta["lifted_to_pure_white"] = True
+    out_u8 = ((rgb.astype(np.uint16) * (255 - a16) + 250 * a16 + 127) // 255).astype(np.uint8)
+    meta["normalized_to_fafafa"] = True
     return Image.fromarray(out_u8, mode="RGB"), meta
 
 
@@ -1031,7 +1039,7 @@ def render_single_variant(
             target_face_area=f_area,
             eye_ratio_top=eye_top,
         )
-        pad_col = (255, 255, 255) if landmarks.backdrop_is_white else None
+        pad_col = STUDIO_WHITE_FAFAFA if landmarks.backdrop_is_white else None
     elif spec["framing_mode"] == "us_visa_5x5" and explicit_box is None:
         h_ratio = head_ratio_override if head_ratio_override is not None else variant["head_ratio"]
         eye_bot = variant.get("eye_from_bottom", 0.590)
@@ -1045,7 +1053,7 @@ def render_single_variant(
             head_ratio=h_ratio,
             eye_from_bottom=eye_bot,
         )
-        pad_col = None
+        pad_col = STUDIO_WHITE_FAFAFA if landmarks.backdrop_is_white else None
     else:
         h_ratio = head_ratio_override if head_ratio_override is not None else variant["head_ratio"]
         t_margin = top_margin_override if top_margin_override is not None else variant["top_margin"]
@@ -1064,7 +1072,7 @@ def render_single_variant(
             "target_head_mm": round(h_ratio * spec["height_cm"] * 10.0, 2),
             "target_top_margin_mm": round(t_margin * spec["height_cm"] * 10.0, 2),
         }
-        pad_col = None
+        pad_col = STUDIO_WHITE_FAFAFA if landmarks.backdrop_is_white else None
 
     cropped, was_padded, bot_warn = crop_with_smart_pad(
         img=img,
@@ -1441,7 +1449,13 @@ def main() -> None:
     )
     parser.add_argument("--sample-index", type=int, default=1, help="1-based sample index for folder preview.")
     parser.add_argument("--no-guides", action="store_true", help="Hide guide lines on preview images.")
-    parser.add_argument("--no-pure-white", action="store_true", help="Disable auto #ffffff lift on 4x6_hc.")
+    parser.add_argument(
+        "--no-white-normalize",
+        "--no-pure-white",
+        dest="no_pure_white",
+        action="store_true",
+        help="Disable auto #fafafa normalization on white-backdrop photos.",
+    )
 
     # Optional manual landmark overrides (when omitted, fast local OpenCV auto-detection is used!)
     parser.add_argument("--center-x", type=float, default=None, help="Override normalized face center X (0..1).")
@@ -1480,7 +1494,7 @@ def main() -> None:
     manual_right_eye = parse_point(args.right_eye) if args.right_eye else None
 
     images = collect_images_recursive(input_path)
-    needs_vn_white = any(s["framing_mode"] == "vn_passport_2d" for s in size_specs) and not args.no_pure_white
+    has_vn_passport = any(s["framing_mode"] == "vn_passport_2d" for s in size_specs)
     has_us_visa = any(s["framing_mode"] == "us_visa_5x5" for s in size_specs)
 
     def prepare_image_and_landmarks(img_path: Path) -> Tuple[Image.Image, Image.Image, PortraitLandmarks, float, List[str], dict]:
@@ -1520,27 +1534,33 @@ def main() -> None:
         )
         lm.center_x, lm.head_top, lm.chin_y, lm.eye_y = new_cx, new_ht, new_cy, new_ey
 
-        vn_img = img_straight
-        vn_meta: dict = {}
-        if needs_vn_white:
-            vn_img, vn_meta = lift_near_white_backdrop_to_pure_white(img_straight)
-            if not vn_meta.get("backdrop_is_white", False):
-                w_msg = (
-                    f"Phông nền ảnh gốc là RGB {vn_meta.get('backdrop_rgb')} (không phải nền trắng #ffffff). "
-                    "Hộ chiếu Việt Nam yêu cầu phông nền trắng #ffffff — nên chạy lại GĐ1 với phông trắng."
-                )
-                file_warnings.append(w_msg)
-                print(f"[CẢNH BÁO] {img_path.name}: {w_msg}", file=sys.stderr)
+        # Normalize bright near-white studio backdrop to exact #fafafa (250, 250, 250) for ALL sizes
+        bg_meta: dict = {
+            "backdrop_rgb": list(lm.backdrop_rgb),
+            "backdrop_is_white": lm.backdrop_is_white,
+            "target_white_hex": "#fafafa",
+            "normalized_to_fafafa": False,
+        }
+        if not args.no_pure_white and lm.backdrop_is_white:
+            img_straight, bg_meta = normalize_white_backdrop_to_fafafa(img_straight)
+
+        if has_vn_passport and not lm.backdrop_is_white:
+            w_msg = (
+                f"Phông nền ảnh gốc là RGB {list(lm.backdrop_rgb)} (không phải nền trắng #fafafa). "
+                "Hộ chiếu Việt Nam yêu cầu phông nền trắng #fafafa — nên chạy lại GĐ1 với phông trắng."
+            )
+            file_warnings.append(w_msg)
+            print(f"[CẢNH BÁO] {img_path.name}: {w_msg}", file=sys.stderr)
 
         if has_us_visa and not lm.backdrop_is_white:
             w_us = (
-                f"Phông nền ảnh gốc là RGB {list(lm.backdrop_rgb)} (không phải trắng/trắng ngà). "
-                "Visa Mỹ 5x5 yêu cầu nền trắng hoặc trắng ngà trơn (#fafafa / #ffffff) và không đeo kính."
+                f"Phông nền ảnh gốc là RGB {list(lm.backdrop_rgb)} (không phải nền trắng #fafafa). "
+                "Visa Mỹ 5x5 yêu cầu nền trắng #fafafa và không đeo kính."
             )
             file_warnings.append(w_us)
             print(f"[CẢNH BÁO] {img_path.name}: {w_us}", file=sys.stderr)
 
-        return img_straight, vn_img, lm, applied_rot, file_warnings, vn_meta
+        return img_straight, img_straight, lm, applied_rot, file_warnings, bg_meta
 
     # --- MODE 1: FAST LOCAL 1x3 PREVIEW ---
     if args.mode == "preview":
