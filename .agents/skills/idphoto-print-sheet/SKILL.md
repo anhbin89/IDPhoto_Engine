@@ -36,19 +36,23 @@ Script thực thi: [make_print_sheet.py](./scripts/make_print_sheet.py) (dùng c
   - Có từ **2 cụm `<số>tam`** trở lên trong cùng 1 tên file: báo lỗi và dừng để người dùng sửa tên (hoặc chạy kèm `--ignore-qty`).
 - Kích thước vật lý (`cm`) luôn đọc chính xác từ `pixel / DPI_file × 2.54` rồi resample về sheet **`300 DPI`** (`709×1063 @ 900 DPI` → `2.0×3.0 cm` = `236×354 px @ 300 DPI`; `709×945 @ 600 DPI` → `3.0×4.0 cm` = `354×472 px @ 300 DPI`; `827×1063 @ 600 DPI` → `3.5×4.5 cm` = `414×532 px @ 300 DPI`; `600×600 @ 300 DPI` → `5.08×5.08 cm` = `600×600 px @ 300 DPI`). Báo cáo `--mode plan` luôn in rõ bảng quy đổi này và cảnh báo nếu file đầu vào bị thiếu metadata DPI.
 
-## Quy trình vận hành (Chạy thẳng 1 lệnh khi đã nêu số tấm hoặc khổ giấy — Chỉ dừng hỏi khi thiếu cả hai)
+## Quy trình vận hành (Chỉ chạy thẳng khi đủ thông số — Thiếu khổ giấy thì mở bảng so sánh hỏi duyệt)
 
-### A. Chế độ Chạy Thẳng (KHÔNG dừng hỏi — ưu tiên tốc độ tối đa)
-Ngay khi người dùng đã prompt **số tấm** HOẶC **khổ giấy in** (hoặc file đã có sẵn thẻ `<số>tam`), gọi thẳng **1 lệnh `.venv/bin/python` xuất file sheet luôn** mà không dừng ở `--mode plan`:
-1. **Đã nêu cả số tấm + khổ giấy** (VD *"xếp 8 tấm khổ 10x15"*) → chạy thẳng `--copies 8 --mode all-10x15` (hoặc `--mode hybrid`).
-2. **Chỉ nêu số tấm** (VD *"xếp 8 tấm"*, *"clone 18 tấm"*, hoặc file có thẻ `<số>tam` mà không ghi khổ giấy) → **tự chọn khổ RẺ NHẤT (`--mode auto`) và xuất thẳng ngay**!
-3. **Chỉ nêu khổ giấy** (VD *"ráp khổ 10x15"*, *"in tờ 9x12.7"*):
-   - Với **1 file đơn** chưa có `<số>tam` → **tự xếp ĐẦY tối đa 1 tờ khổ đó (`--fill <khổ> --mode all-<khổ>`) và xuất thẳng ngay**!
+### A. Chế độ Chạy Thẳng (KHÔNG dừng hỏi)
+Chỉ chạy thẳng **1 lệnh `.venv/bin/python` xuất file sheet luôn** (không dừng ở `--mode plan`) trong 2 trường hợp sau:
+1. **Đã nêu cả số tấm + khổ giấy** *(hoặc ghi rõ `"khổ rẻ nhất"` / `"auto"`)* — VD *"xếp 8 tấm khổ 10x15"*, *"8 tấm khổ rẻ nhất"* → chạy thẳng `--copies 8 --mode all-10x15` (hoặc `--mode hybrid`, `--mode auto`).
+2. **Chỉ nêu khổ giấy** (VD *"ráp khổ 10x15"*, *"in tờ 9x12.7"*):
+   - Với **1 file đơn** chưa có `<số>tam` → **tự hiểu là xếp ĐẦY tối đa 1 tờ khổ đó (`--fill <khổ> --mode all-<khổ>`) và xuất thẳng ngay**!
    - Với **thư mục nhiều file** → chạy thẳng `--mode all-<khổ>` xuất ngay!
 
-### B. Chế độ Hỏi 2 bước (CHỈ áp dụng khi người dùng KHÔNG nêu cả số tấm lẫn khổ giấy)
-- **Đầu vào là 1 File đơn** (không có `<số>tam`, chưa nêu số tấm & khổ giấy): gọi `ask_question` chọn nhanh (`Xếp sheet — 4 tấm (khổ rẻ nhất) (Recommended)`, `Xếp sheet — 8 tấm (khổ rẻ nhất)`, `Xếp đầy 1 tờ khổ 9x12.7`, `Xếp đầy 1 tờ khổ 10x15`, `So sánh 6 phương án trước`, `Dừng tại đây`) → nếu người dùng chọn 1 trong 4 nút đầu thì xuất thẳng ngay 1 lệnh; chỉ chạy `--mode plan` rồi hỏi tiếp nếu người dùng chọn `So sánh 6 phương án trước`.
-- **Đầu vào là Thư mục** (chưa nêu khổ giấy): chạy `--mode plan` so sánh 6 phương án (`all-9x12.7`, `all-10x15`, `all-11x15`, `all-12.7x18`, `all-15x21`, `hybrid`) → gọi `ask_question` chọn phương án (đặt phương án rẻ nhất kèm `(Recommended)`) → xuất file.
+### B. Chế độ Hỏi 2 bước (`--mode plan` → `ask_question`)
+Áp dụng khi **chưa xác định được khổ giấy in** (hoặc chưa nêu cả số tấm lẫn khổ giấy):
+1. **Chỉ nêu số tấm, CHƯA nêu khổ giấy** (VD *"8 tấm 5x5"*, *"clone 18 tấm"*, hoặc file có thẻ `<số>tam` mà chưa ghi khổ giấy):
+   - **KHÔNG tự xuất ngầm**! Chạy `--mode plan --copies N` (hoặc `--mode plan` nếu có `<số>tam`) để in bảng so sánh **6 phương án** (`all-9x12.7`, `all-10x15`, `all-11x15`, `all-12.7x18`, `all-15x21`, `hybrid` — kèm số tờ, lề/khe, tổng tiền VND).
+   - Hiện tóm tắt bảng so sánh trong tin nhắn và **gọi `ask_question`** cho người dùng chọn khổ giấy in (đặt phương án rẻ nhất kèm `(Recommended)`), sau đó mới chạy lệnh xuất chính thức.
+2. **Không nêu cả số tấm lẫn khổ giấy**:
+   - **Đầu vào là 1 File đơn** (không có `<số>tam`, chưa nêu số tấm & khổ giấy): gọi `ask_question` chọn nhanh (`Xếp sheet — 4 tấm (so sánh khổ giấy) (Recommended)`, `Xếp sheet — 8 tấm (so sánh khổ giấy)`, `Xếp đầy 1 tờ khổ 9x12.7`, `Xếp đầy 1 tờ khổ 10x15`, `So sánh 6 phương án trước`, `Dừng tại đây`) → nếu chọn số tấm (`4 tấm`/`8 tấm`) thì chạy `--mode plan --copies N` rồi hỏi khổ giấy; nếu chọn sẵn khổ `Xếp đầy 1 tờ khổ ...` thì xuất thẳng ngay; nếu chọn `So sánh 6 phương án trước` thì chạy `--mode plan` rồi hỏi tiếp.
+   - **Đầu vào là Thư mục** (chưa nêu khổ giấy): chạy `--mode plan` so sánh 6 phương án → gọi `ask_question` chọn phương án (đặt phương án rẻ nhất kèm `(Recommended)`) → xuất file.
 - **Quy tắc đặt tên ngang hàng (chống ghi đè `_2`, `_3`...)**:
   - Đúng **1 tờ duy nhất** trên file đơn → xuất 1 file `<tengoc>_sheet_<khogiay>.jpg`.
   - Từ **2 tờ trở lên** hoặc `hybrid` nhiều khổ / thư mục → xuất thư mục `<tengoc>_sheet_<khogiay>/`.
@@ -63,7 +67,7 @@ Ngay khi người dùng đã prompt **số tấm** HOẶC **khổ giấy in** (h
 ## Cách chạy (luôn gọi trực tiếp `.venv/bin/python` để đạt tốc độ cao nhất)
 
 ```bash
-# Chạy thẳng 1 — Chỉ nêu số tấm (tự chọn khổ RẺ NHẤT và xuất luôn):
+# Chạy thẳng 1 — Đã nêu số tấm + yêu cầu khổ rẻ nhất (auto):
 .venv/bin/python .agents/skills/idphoto-print-sheet/scripts/make_print_sheet.py "<anh_retouch_3x4.jpg>" --copies 8 --mode auto
 
 # Chạy thẳng 2 — Chỉ nêu khổ giấy (tự xếp ĐẦY tối đa 1 tờ khổ đó và xuất luôn):
@@ -72,7 +76,11 @@ Ngay khi người dùng đã prompt **số tấm** HOẶC **khổ giấy in** (h
 # Chạy thẳng 3 — Nêu cả số tấm + khổ giấy:
 .venv/bin/python .agents/skills/idphoto-print-sheet/scripts/make_print_sheet.py "<anh_retouch_2x3.jpg>" --copies 36 --mode all-10x15
 
-# Chế độ 2 bước (Thư mục chưa chọn khổ): Bước 1 so sánh 6 phương án -> Bước 2 xuất
+# Chế độ 2 bước A — Chỉ nêu số tấm, chưa nêu khổ giấy: Bước 1 so sánh 6 phương án -> hỏi ask_question -> Bước 2 xuất:
+.venv/bin/python .agents/skills/idphoto-print-sheet/scripts/make_print_sheet.py "<anh_retouch_5x5.jpg>" --copies 8 --mode plan
+.venv/bin/python .agents/skills/idphoto-print-sheet/scripts/make_print_sheet.py "<anh_retouch_5x5.jpg>" --copies 8 --mode all-15x21
+
+# Chế độ 2 bước B — Thư mục chưa chọn khổ: Bước 1 so sánh 6 phương án -> Bước 2 xuất:
 .venv/bin/python .agents/skills/idphoto-print-sheet/scripts/make_print_sheet.py "<duong_dan_thu_muc>"
 .venv/bin/python .agents/skills/idphoto-print-sheet/scripts/make_print_sheet.py "<duong_dan_thu_muc>" --mode hybrid
 ```

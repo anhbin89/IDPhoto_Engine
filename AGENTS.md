@@ -35,9 +35,9 @@ Output luôn được đặt **cùng cấp ngay bên cạnh** file hoặc folder
 
 ### Khi Input là 1 file đơn (`/duongdan/tengoc.ext`)
 - **Giai đoạn 1 (Retouch — giữ nguyên khung rộng, độ phân giải nguyên bản từ Nano Banana)**:
-  `/duongdan/tengoc_retouch.jpg`
+  `/duongdan/tengoc_retouch.jpg` *(nếu tạo thêm bản chỉnh sửa thì tự tăng `_retouch_2.jpg`, `_retouch_3.jpg`... mà không ghi đè bản trước)*
 - **Giai đoạn 2 (Crop theo kích thước ảnh thẻ)**:
-  `/duongdan/tengoc_retouch_<kichthuoc>.jpg`
+  `/duongdan/tengoc_retouch_<kichthuoc>.jpg` *(giữ đúng tên bản Retouch được chọn, VD nếu chọn `_retouch_2.jpg` thì xuất `tengoc_retouch_2_5x5.jpg`)*
   *(Ví dụ: `tengoc_retouch_2x3.jpg`, `tengoc_retouch_3x4.jpg`, `tengoc_retouch_4x6_hc.jpg`, `tengoc_retouch_5x5.jpg`)*
 - **Giai đoạn 3 (Xếp khổ giấy in — khi được yêu cầu)**:
   - File đơn 1 tờ: `/duongdan/<ten_da_crop>_sheet_<khogiay>.jpg` *(tự tăng `_2.jpg`, `_3.jpg` nếu đã tồn tại)*
@@ -60,34 +60,43 @@ Bảo toàn cấu trúc thư mục con (nếu có):
     - GĐ1 (`prep_srgb` → `image-generator` → `finalize_retouch`) → GĐ2 (`crop_idphoto.py --mode crop --variant 1`) → GĐ3 (nếu có yêu cầu xếp sheet: chạy thẳng `make_print_sheet.py --copies N --mode <khổ chỉ định, hoặc auto nếu yêu cầu khổ rẻ nhất>`).
   - Trả trọn bộ link kết quả (+ hình nhúng trực tiếp trong khung chat) ngay khi hoàn tất (mục tiêu tổng thời gian **~1–1.5 phút**).
 
-### B. Chế độ Mặc định — Tương tác từng giai đoạn (Khi chưa prompt đủ thông số hoặc không báo bỏ preview)
+### B. Chế độ Mặc định — Tương tác từng giai đoạn (Khi không báo "không cần preview" / "làm gấp")
+- **Nguyên tắc chung**: **Cái gì đã đề cập xác định rõ trong prompt thì KHÔNG hỏi duyệt lại; cái gì chưa đề cập thì mở `ask_question` duyệt.** **Ngoại lệ bắt buộc**: Giai đoạn 1 (Retouch) **LUÔN chờ duyệt đồng ý** sau khi Nano Banana tạo ảnh trước khi sang GĐ2 *(chỉ bỏ qua khi user gõ rõ `"không cần preview"` / `"ko preview"` / `"chạy thẳng"` / `"làm gấp"` ở Chế độ A)*.
+- **Tự nhận diện cỡ ảnh & phông từ prompt** *(không hỏi lại cỡ ảnh nếu đã nêu)*:
+  - `"visa Mỹ"` / `"5x5"` / `"2x2"` → cỡ **`5x5`** + phông trắng **`#ffffff`**.
+  - `"hộ chiếu vn"` / `"hộ chiếu Việt Nam"` / `"4x6 hộ chiếu"` / `"4x6_hc"` → cỡ **`4x6_hc`** + phông trắng **`#ffffff`**.
+  - `"visa Châu Âu"` / `"Schengen"` / `"3.5x4.5"` → cỡ **`3.5x4.5`** + phông trắng **`#ffffff`**.
+  - `"2x3"`, `"3x4"`, `"4x6"` *(không kèm chữ hộ chiếu)* → đúng cỡ **`2x3`**, **`3x4`**, **`4x6`**.
 - **Bắt buộc dùng `ask_question`** tại mọi điểm dừng duyệt/chuyển giai đoạn để người dùng chỉ cần bấm chọn (hoặc gõ vào `Other`) — **tuyệt đối không** hỏi chay bằng chữ.
-- **Hiển thị trực tiếp hình ảnh ngay trong khung chat**:
-  - Mọi ảnh preview (và bản xem nhanh kết quả GĐ1) phải được lưu/copy vào thư mục artifact của cuộc hội thoại (`/Users/anhbin/.gemini/antigravity/brain/<conversation-id>/...`) rồi **nhúng trực tiếp bằng cú pháp `![Mô tả](/duong/dan/tuyet/doi/trong/artifact_dir/anh.jpg)` ngay trong tin nhắn chat phía trên `ask_question`** (kèm link `[Mở file gốc](file:///...)`) để hình hiện luôn trong khung chat.
+- **Bắt buộc hiển thị trực tiếp hình ảnh ngay trong khung chat**:
+  - Mọi ảnh preview GĐ1 và preview 1×3 GĐ2 phải được lưu/copy vào thư mục artifact của cuộc hội thoại (`/Users/anhbin/.gemini/antigravity/brain/<conversation-id>/...`).
+  - **LUẬT BẮT BUỘC KHI GỌI `ask_question` DUYỆT ẢNH**: Trong **cùng lượt gọi `ask_question`**, agent **BẮT BUỘC phải xuất phần chữ Markdown hiển thị `![Mô tả](/duong/dan/tuyet/doi/trong/artifact_dir/anh.jpg)` ngay phía trên hộp `ask_question`** (kèm link `[Mở file gốc](file:///...)`). **Tuyệt đối không** gọi `ask_question` với nội dung tin nhắn trống khiến người dùng không thấy ảnh preview!
 - **Kích hoạt tự động bằng đường dẫn (Auto-Trigger)**:
-  - Đường dẫn file/folder gốc → kích hoạt **Giai đoạn 1 (`idphoto-retouch`)** và hỏi cấu hình GĐ1.
-  - Đường dẫn đã có hậu tố `_retouch` (VD: `tengoc_retouch.jpg` hoặc `TenFolder_retouch/`) → chuyển thẳng sang **Giai đoạn 2 (`idphoto-crop`)** và hỏi kích thước cần crop.
-  - Đường dẫn đã có hậu tố `_retouch_<kichthuoc>` (VD: `tengoc_retouch_3x4.jpg`, `tengoc_retouch_4x6_hc.jpg`) → hỏi xếp khổ giấy in **Giai đoạn 3 (`idphoto-print-sheet`)**.
+  - Đường dẫn file/folder gốc → kích hoạt **Giai đoạn 1 (`idphoto-retouch`)** và chỉ hỏi các mục GĐ1 chưa nêu trong prompt.
+  - Đường dẫn đã có hậu tố `_retouch` (VD: `tengoc_retouch.jpg`, `tengoc_retouch_2.jpg` hoặc `TenFolder_retouch/`) → chuyển thẳng sang **Giai đoạn 2 (`idphoto-crop`)** (nếu prompt đã nêu cỡ ảnh thì chạy thẳng `--mode preview` ngay).
+  - Đường dẫn đã có hậu tố `_retouch_<kichthuoc>` (VD: `tengoc_retouch_3x4.jpg`, `tengoc_retouch_4x6_hc.jpg`) → sang **Giai đoạn 3 (`idphoto-print-sheet`)**.
 
 ### Chi tiết các điểm dừng ở Chế độ Mặc định
-1. **Trước Giai đoạn 1 (Retouch)** — hỏi gộp 1 lần bằng `ask_question`:
-   - **Màu phông nền**: Phông trắng `#ffffff` *(trắng tinh hoàn toàn `RGB 255, 255, 255` cho MỌI ảnh thẻ phông trắng, kể cả `4x6` thường & `4x6_hc` Hộ chiếu VN — xử lý trực tiếp bởi model Nano Banana ở GĐ1 kèm giữ khối bóng nhẹ tách viền khi mặc áo sơ mi trắng; **tuyệt đối KHÔNG dùng script Python chỉnh/ép màu nền ở GĐ2**)* · Phông xanh `#04a5d3` · Giữ nguyên nền gốc · Màu tuỳ chọn (`Other`).
+1. **Trước Giai đoạn 1 (Retouch)** — hỏi gộp 1 lần bằng `ask_question` **(chỉ hỏi những mục chưa xác định trong prompt)**:
+   - **Màu phông nền** *(bỏ qua nếu đã nêu phông hoặc nêu `"visa Mỹ"` / `"hộ chiếu vn"` / `"visa Châu Âu"` → mặc định `#ffffff`)*: Phông trắng `#ffffff` *(trắng tinh hoàn toàn `RGB 255, 255, 255` cho MỌI ảnh thẻ phông trắng, kể cả `4x6` thường & `4x6_hc` Hộ chiếu VN — xử lý trực tiếp bởi model Nano Banana ở GĐ1 kèm giữ khối bóng nhẹ tách viền khi mặc áo sơ mi trắng; **tuyệt đối KHÔNG dùng script Python chỉnh/ép màu nền ở GĐ2**)* · Phông xanh `#04a5d3` · Giữ nguyên nền gốc · Màu tuỳ chọn (`Other`).
    - **Trang phục** *(3 lựa chọn)*: Áo sơ mi trắng · Giữ nguyên áo gốc · Áo khác tuỳ chọn (`Other`).
    - **Mức độ Retouch** *(ánh sáng beauty studio mềm dịu, đồng đều da mặt & cổ, làm đều nhẹ chân tóc, tháo dây chuyền khi thay sơ mi trắng, giữ nốt ruồi nhận dạng; **tuyệt đối KHÔNG thêm mi giả/nối mi/trang điểm mắt nặng** trừ khi yêu cầu rõ)*:
      - **Chuẩn Studio** *(Mặc định)* · **Tự nhiên** *(hộ chiếu/visa)* · **Kỹ lưỡng** *(hồ sơ/CV)*.
-2. **Nguyên tắc bảo toàn khung rộng ở GĐ1 (Anti-Crop Lock) & Điểm dừng sau GĐ1**:
-   - Tuyệt đối KHÔNG crop hay zoom cận khung mặt ở GĐ1; `finalize_retouch.py` giữ độ phân giải nguyên bản từ Nano Banana (không phóng to về ảnh cũ, không cắt xén).
-   - Sau GĐ1: copy bản xem nhanh vào `<artifact_dir>/retouch_preview.jpg` để nhúng hiện trực tiếp trong chat + đưa link `*_retouch.jpg`, rồi **gọi ngay `ask_question` (`is_multi_select: true`)** gộp duyệt GĐ1 & chọn luôn **1 hoặc nhiều kích thước Crop GĐ2** (`3x4`, `4x6`, `4x6_hc`, `2x3`, `3.5x4.5`, `5x5`, hoặc `Dừng tại đây — chỉ giữ ảnh Retouch`, hoặc nhập yêu cầu chỉnh lại Retouch vào `Other`).
+2. **Nguyên tắc bảo toàn khung rộng ở GĐ1 (Anti-Crop Lock), Giữ đa phiên bản & Điểm dừng sau GĐ1**:
+   - Tuyệt đối KHÔNG crop hay zoom cận khung mặt ở GĐ1; `finalize_retouch.py` giữ độ phân giải nguyên bản từ Nano Banana (không phóng to về ảnh cũ, không cắt xén) và **tự động chống ghi đè** (`*_retouch.jpg`, rồi `*_retouch_2.jpg`, `*_retouch_3.jpg`... khi chỉnh sửa thêm).
+   - Sau GĐ1: copy bản xem nhanh vào `<artifact_dir>/retouch_preview_v<N>.jpg`, **viết tin nhắn kèm `![Kết quả Retouch](<artifact_dir>/retouch_preview_v<N>.jpg)` + link file ngay phía trên** và gọi ngay `ask_question`:
+     - **Nếu prompt ĐÃ nêu sẵn cỡ ảnh Crop** (VD `"visa Mỹ"` → `5x5`, `"hộ chiếu vn"` → `4x6_hc`, `"3x4"`...): **KHÔNG hỏi chọn cỡ ảnh lại** — chỉ hỏi duyệt bản Retouch (`Duyệt bản hiện tại (*_retouch[_N].jpg) → sang Crop <size> (Recommended)`, thêm lựa chọn bản đầu tiên `*_retouch.jpg` / các bản trước nếu `N ≥ 2`, `Dừng tại đây — chỉ giữ ảnh Retouch`, hoặc nhập yêu cầu chỉnh lại Retouch vào `Other`).
+     - **Nếu prompt CHƯA nêu cỡ ảnh Crop**: gọi `ask_question` (`is_multi_select: true`) gộp duyệt GĐ1 *(kèm lựa chọn phiên bản nếu `N ≥ 2`)* & chọn **1 hoặc nhiều kích thước Crop GĐ2** (`3x4`, `4x6`, `4x6_hc`, `2x3`, `3.5x4.5`, `5x5`, hoặc `Dừng tại đây — chỉ giữ ảnh Retouch`, hoặc nhập yêu cầu chỉnh lại Retouch vào `Other`).
 3. **Ở Giai đoạn 2 (Crop — OpenCV local `< 0.3s` + Cache xuất tức thì `~20 ms`)**:
-   - Chạy `.venv/bin/python .agents/skills/idphoto-crop/scripts/crop_idphoto.py --mode preview` lưu ảnh preview ngang **3 khung** (`75% / 70% / 65%` với `4x6_hc`; `Mặc định / -10% / +10%` với các cỡ khác) vào `<artifact_dir>/crop_preview_<size>.jpg` *(script tự tiền lưu sẵn 3 bản crop chuẩn in vào cache)*.
-   - Nhúng `![Preview 3 khung crop](<artifact_dir>/crop_preview_<size>.jpg)` hiện trực tiếp trong chat + gọi `ask_question` chọn `1 / 2 / 3` → chạy `--mode crop --variant <1|2|3>` (lấy thẳng từ cache trong `~20 ms`, **không** gọi `read_file` mở lại ảnh sau khi xuất).
-   - Báo thông số JSON và gọi ngay `ask_question` chuyển sang GĐ3 (`Xếp sheet — 4 tấm (Recommended)` / `8 tấm` / `Xếp đầy 1 tờ` / `Crop thêm cỡ khác` / `Dừng tại đây`).
-4. **Ở Giai đoạn 3 (Print Sheet — Chạy thẳng khi đã nêu số tấm hoặc khổ giấy)**:
-   - **Nếu người dùng đã prompt số tấm hoặc khổ giấy ngay từ đầu → KHÔNG dừng hỏi, xuất thẳng ngay trong 1 lệnh `.venv/bin/python`**:
-     - Ghi cả số tấm + khổ giấy → `--copies N --mode all-<khổ>` (hoặc `hybrid`).
-     - Chỉ ghi số tấm (hoặc file có `<số>tam`) → tự xuất khổ **RẺ NHẤT** (`--copies N --mode auto`).
-     - Chỉ ghi khổ giấy (1 file đơn chưa có `<số>tam`) → tự xếp **ĐẦY tối đa 1 tờ khổ đó** (`--fill <khổ> --mode all-<khổ>`).
-   - **Chỉ dừng 2 bước (`--mode plan` → `ask_question`)** khi người dùng **không nêu cả số tấm lẫn khổ giấy** (sau khi xuất không gọi `read_file` mở lại tờ sheet nếu script báo thành công).
+   - **Nếu prompt ĐÃ nêu luôn mức crop cụ thể** (VD `"hộ chiếu vn 70%"`, `"5x5 mặc định"`) → bỏ qua `--mode preview`, xuất thẳng `--mode crop --variant <tương ứng>`.
+   - **Mặc định (kể cả khi đã biết cỡ ảnh từ prompt)**: chạy `.venv/bin/python .agents/skills/idphoto-crop/scripts/crop_idphoto.py --mode preview` lưu ảnh preview ngang **3 khung** (`75% / 70% / 65%` với `4x6_hc`; `Mặc định / -10% / +10%` với các cỡ khác) vào `<artifact_dir>/crop_preview_<size>.jpg` *(script tự tiền lưu sẵn 3 bản crop chuẩn in vào cache)*.
+   - **Viết tin nhắn kèm `![Preview 3 khung crop](<artifact_dir>/crop_preview_<size>.jpg)` hiện trực tiếp trong chat ngay phía trên** + gọi `ask_question` chọn `1 / 2 / 3` → chạy `--mode crop --variant <1|2|3>` (lấy thẳng từ cache trong `~20 ms`, **không** gọi `read_file` mở lại ảnh sau khi xuất).
+   - Sau khi xuất: nếu prompt ban đầu **CHƯA** nêu số tấm hoặc khổ giấy in → gọi `ask_question` chuyển sang GĐ3 (`Xếp sheet — 4 tấm (Recommended)` / `8 tấm` / `Xếp đầy 1 tờ` / `Crop thêm cỡ khác` / `Dừng tại đây`); nếu prompt đã nêu sẵn yêu cầu GĐ3 (VD `"8 tấm"`) thì đi thẳng sang GĐ3 theo đúng quy tắc Mục 4 bên dưới.
+4. **Ở Giai đoạn 3 (Print Sheet — Chỉ chạy thẳng khi đủ thông tin; thiếu khổ giấy thì mở bảng so sánh hỏi duyệt)**:
+   - **Đã nêu cả số tấm + khổ giấy** (hoặc ghi rõ `"khổ rẻ nhất"` / `"auto"`) → xuất thẳng trong 1 lệnh (`--copies N --mode all-<khổ>`, `hybrid` hoặc `auto`).
+   - **Chỉ nêu khổ giấy trên 1 file đơn** chưa có `<số>tam` (VD `"ráp khổ 10x15"`) → tự hiểu **xếp ĐẦY tối đa 1 tờ khổ đó** (`--fill <khổ> --mode all-<khổ>`) và xuất thẳng ngay *(thư mục nhiều file đã nêu khổ giấy → `--mode all-<khổ>`)*.
+   - **Chỉ nêu số tấm** (VD `"8 tấm 5x5"`, hoặc file có `<số>tam` mà **CHƯA** nêu khổ giấy) → **KHÔNG tự xuất ngầm**! Chạy `--mode plan --copies N` in bảng so sánh 6 phương án (số tờ, lề/khe, giá VND) rồi **gọi `ask_question`** để người dùng chọn khổ giấy in (đánh dấu `(Recommended)` ở phương án rẻ nhất).
+   - **Không nêu cả số tấm lẫn khổ giấy** (hoặc thư mục chưa nêu khổ giấy) → dừng 2 bước (`--mode plan` → `ask_question`; sau khi xuất không gọi `read_file` mở lại tờ sheet nếu script báo thành công).
 
 ## 4. Bảng quy chuẩn kích thước & DPI (Giai đoạn 2)
 - **`2x3`**: **`2.0 × 3.0 cm @ 900 DPI`** → **`709 × 1063 px`** *(khi ráp sheet GĐ3 tự quy đổi đúng `2.0×3.0 cm` @ `300 DPI`)*

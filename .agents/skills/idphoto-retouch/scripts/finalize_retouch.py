@@ -169,6 +169,18 @@ def finalize_native_no_crop(
     return img, action, drift_pct, warn
 
 
+def _resolve_non_overwriting_path(target_path: Path) -> Path:
+    """Return `target_path` if free, otherwise append `_2`, `_3`, ... before suffix."""
+    if not target_path.exists():
+        return target_path
+    idx = 2
+    while True:
+        candidate = target_path.with_name(f"{target_path.stem}_{idx}{target_path.suffix}")
+        if not candidate.exists():
+            return candidate
+        idx += 1
+
+
 def main() -> None:
     t0 = time.perf_counter()
     parser = argparse.ArgumentParser(
@@ -201,10 +213,17 @@ def main() -> None:
         default=100,
         help="JPEG quality (default: 100; only change if user explicitly requests).",
     )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        default=False,
+        help="Overwrite target-output if it already exists (default: auto-version _2, _3...).",
+    )
     args = parser.parse_args()
 
     ai_path = Path(args.ai_image).expanduser().resolve()
-    out_path = Path(args.target_output).expanduser().resolve()
+    requested_out_path = Path(args.target_output).expanduser().resolve()
+    out_path = requested_out_path if args.overwrite else _resolve_non_overwriting_path(requested_out_path)
 
     img, icc_warn = load_image_srgb(ai_path)
     if icc_warn:
@@ -223,6 +242,7 @@ def main() -> None:
     warnings = [w for w in (icc_warn, frame_warn) if w]
     result = {
         "output_path": str(out_path),
+        "auto_versioned": out_path != requested_out_path,
         "ai_input_size": [ai_w, ai_h],
         "final_size": list(img.size),
         "framing_action": framing_action,

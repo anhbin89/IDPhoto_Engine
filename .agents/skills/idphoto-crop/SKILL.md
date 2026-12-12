@@ -15,7 +15,7 @@ description: >-
 
 This skill handles **Stage 2** of the IDPhoto_Engine pipeline using **100% local OpenCV landmark detection (`< 0.3s/photo`) + pre-rendered ~20ms preview cache** to frame and crop approved Stage 1 (`*_retouch.jpg`) images into exact physical `cm` print dimensions with proper DPI, sRGB ICC (`.agents/lib/color_srgb.py` & `.agents/lib/image_io.py`), and Baseline JPEG (`progressive=False`, `quality=100`, `subsampling=0`).
 
-> **Express One-Shot Mode (Khách làm gấp)**: If the user requested `"không cần preview"` / `"ko preview"` / `"chạy thẳng"` / `"làm gấp"`, **skip Step 2 (`--mode preview`) completely** and run **Step 3 (`--mode crop --variant 1`)** directly!
+> **Express One-Shot Mode (Khách làm gấp)**: If the user explicitly requested `"không cần preview"` / `"ko preview"` / `"chạy thẳng"` / `"làm gấp"` — OR explicitly specified the exact crop variant/percentage in the prompt (e.g., `"hộ chiếu vn 70%"`, `"5x5 mặc định"`) — **skip Step 2 (`--mode preview`)** and run **Step 3 (`--mode crop --variant ...`)** directly! Otherwise, ALWAYS run Step 2 (`--mode preview`) and display the 1×3 preview image inline in chat before asking the user to pick `1 / 2 / 3`.
 
 ## Supported Sizes & Mandatory DPI / Framing Specs
 
@@ -36,9 +36,17 @@ This skill handles **Stage 2** of the IDPhoto_Engine pipeline using **100% local
 
 Users may select **one or multiple sizes in a single run** (e.g., `4x6_hc` and `3x4` at once).
 
-## Step 1: Confirm Target Size(s)
+## Step 1: Confirm Target Size(s) (Skip If Already Specified in Prompt!)
 
-If the user has not yet selected Stage 2 size(s), ask via `ask_question` with `is_multi_select: true`:
+Auto-map size keywords directly from the user's prompt without asking again:
+- `"visa Mỹ"` / `"5x5"` / `"2x2"` → **`5x5`**
+- `"hộ chiếu vn"` / `"hộ chiếu Việt Nam"` / `"4x6 hộ chiếu"` / `"4x6_hc"` → **`4x6_hc`**
+- `"visa Châu Âu"` / `"Schengen"` / `"3.5x4.5"` → **`3.5x4.5`**
+- `"2x3"`, `"3x4"`, `"4x6"` *(without hộ chiếu)* → exact size token (`2x3`, `3x4`, `4x6`).
+
+**Skip Step 1 completely** when the size(s) were already specified in the prompt (go straight to Step 2 `--mode preview`, or Step 3 if Express/exact variant was specified).
+
+Only if the user has NOT yet specified Stage 2 size(s), ask via `ask_question` with `is_multi_select: true`:
 - `3x4 (3×4 cm @ 600 DPI)`
 - `4x6 (Ảnh thẻ 4×6 cm thường @ 600 DPI — mặc định khi không làm hộ chiếu)`
 - `4x6_hc (Hộ chiếu Việt Nam 4×6 cm @ 600 DPI — mặt 75%/70%/65%, mắt 2:3, nền #ffffff)`
@@ -69,9 +77,9 @@ What `--mode preview` does locally in `< 0.3s`:
 
 Next (still in the same turn):
 1. Do **NOT** call `read_file` on the preview unless `face_detected: false` or `warnings` is non-empty (saves an entire LLM round-trip!).
-2. **Embed the preview image directly inline in your chat message** using its absolute artifact path on its own line right above `ask_question`:
+2. **MANDATORY CHAT DISPLAY RULE**: You **MUST** emit visible markdown text in the **same turn** right above `ask_question` embedding the preview image on its own line:
    `![Preview 3 khung crop](/Users/anhbin/.gemini/antigravity/brain/<conversation-id>/crop_preview_4x6_hc.jpg)`
-   (plus clickable `[Mở ảnh lớn](file://...)` link and any VN Passport / US Visa / Schengen compliance notes).
+   (plus clickable `[Mở ảnh lớn](file://...)` link and any VN Passport / US Visa / Schengen compliance notes). **NEVER call `ask_question` with empty assistant text!**
 3. **Immediately call `ask_question`** to let the user pick one of the 3 options:
    - For **`4x6_hc`**:
      - `1. 75% (Mặc định — chuẩn Hộ chiếu VN) (Recommended)`
@@ -84,7 +92,7 @@ Next (still in the same turn):
      - `3. +10% (Khuôn mặt to/cận hơn)`
      - `Chỉnh lại khung thủ công (nhập ghi chú ở Other)`
 
-*(Skip Step 2 preview ONLY if the user explicitly asked to export immediately with a specific option, e.g., "crop thẳng 4x6_hc 70% không cần preview".)*
+*(Skip Step 2 preview ONLY if Express One-Shot `"không cần preview"` / `"làm gấp"` is active OR the prompt explicitly specified the crop variant/percentage, e.g. `"hộ chiếu vn 70%"`, `"5x5 mặc định"`.)*
 
 ## Step 3: Fast Local Crop Export (1 Single Command, `< 0.3s`)
 
@@ -103,6 +111,7 @@ Only pass `--center-x`, `--head-top`, `--chin-y`, `--eye-y`, `--left-eye`, `--ri
 
 ### Naming Rules Enforced Automatically
 - Single file `/dir/tengoc_retouch.jpg` + `4x6_hc` → `/dir/tengoc_retouch_4x6_hc.jpg`
+- Selected revision `/dir/tengoc_retouch_2.jpg` + `5x5` → `/dir/tengoc_retouch_2_5x5.jpg` *(always preserves the exact selected retouch stem)*
 - Folder `/dir/KhachA_retouch/` + `4x6_hc` → `/dir/KhachA_retouch_4x6_hc/anh1_retouch_4x6_hc.jpg`
 
 ## Step 4: Final Report & Stage 3 Transition (No Redundant `read_file`!)
@@ -110,7 +119,11 @@ Only pass `--center-x`, `--head-top`, `--chin-y`, `--eye-y`, `--left-eye`, `--ri
 1. Confirm directly from `crop_idphoto.py`'s JSON output (do **NOT** call `read_file` on the exported JPEG unless `warnings` occurred, and do **not** run extra standalone ICC check commands):
    - Exact pixel dimensions (`709×1063 @ 900 DPI` for `2x3`; `945×1417 @ 600 DPI` for `4x6_hc` / `4x6`; `827×1063 @ 600 DPI` for `3.5x4.5`; `600×600 @ 300 DPI` for `5x5`).
    - `icc_profile: sRGB`, `JPEG (Baseline, 4:4:4)`, `quality=100`, plus `elapsed_ms`.
-2. Present clickable file links + verified spec summary (+ any VN Passport / Schengen compliance warnings if applicable), then **immediately call `ask_question`** to transition to **Stage 3 (`idphoto-print-sheet`)** (NEVER ask in plain text):
+2. **Stage 3 Transition**:
+   - **If the initial prompt ALREADY specified Stage 3 print-sheet details**:
+     - Specified **quantity ONLY** (e.g., `"8 tấm"`, without paper size) → proceed straight to `idphoto-print-sheet` **`--mode plan --copies N`** to show the 6-option cost table and call `ask_question` to choose paper size (do NOT re-ask quantity!).
+     - Specified **both quantity + paper size** (or `"khổ rẻ nhất"` / `"auto"`) OR **paper size only on a single file** → proceed straight to `idphoto-print-sheet` to export immediately.
+   - **Otherwise** (Stage 3 was NOT yet mentioned), present clickable file links + verified spec summary (+ any compliance warnings), then **immediately call `ask_question`** to transition to **Stage 3 (`idphoto-print-sheet`)** (NEVER ask in plain text):
    - **Single cropped file** (not yet tagged with `<số>tam`):
      - `Xếp sheet — 4 tấm (Recommended)`
      - `Xếp sheet — 8 tấm`

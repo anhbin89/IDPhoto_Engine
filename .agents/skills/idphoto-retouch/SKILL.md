@@ -15,20 +15,20 @@ This skill handles **Stage 1** of the IDPhoto_Engine pipeline: fast smart stagin
 
 > **Express One-Shot Mode (Khách làm gấp)**: If the user's initial prompt already specifies the needed choices (backdrop, outfit, target crop size, etc. — defaulting to `Chuẩn Studio` retouch if omitted) AND states `"không cần preview"` / `"ko preview"` / `"chạy thẳng"` / `"làm gấp"`, skip all intermediate `ask_question` stops and run Stage 1 → Stage 2 (`idphoto-crop --mode crop --variant 1`) → Stage 3 (if print sheet requested) straight through in one uninterrupted flow!
 
-## Step 1: Collect Stage 1 Configuration (Mandatory)
+## Step 1: Collect Stage 1 Configuration (Only Ask Unspecified Items)
 
-Before processing any image, ask the user in **one bundled `ask_question` call** (skip only items the user has already explicitly specified in their message):
+Before processing any image, ask the user in **one bundled `ask_question` call** — **skip any item the user has already explicitly specified or implied in their prompt** (for example, `"visa Mỹ"` / `"hộ chiếu vn"` / `"visa Châu Âu"` automatically implies `Phông trắng (#ffffff)`, so do NOT re-ask backdrop):
 
-1. **Màu phông nền**:
+1. **Màu phông nền** *(skip if backdrop or white-background visa/passport type already specified)*:
    - `Phông trắng (#ffffff)` *(Recommended — trắng tinh hoàn toàn 255, 255, 255 do Nano Banana xử lý)*
    - `Phông xanh (#04a5d3)`
    - `Giữ nguyên nền gốc (chỉ làm sạch/đều ánh sáng)`
    - *(User can type a custom hex color via Other)*
-2. **Trang phục** *(strictly 3 choices)*:
+2. **Trang phục** *(strictly 3 choices — skip if already specified)*:
    - `Áo sơ mi trắng` *(Recommended if casual/unsuitable clothing)*
    - `Giữ nguyên áo gốc`
    - `Áo khác tuỳ chọn (nhập mô tả ở Other)`
-3. **Mức độ Retouch**:
+3. **Mức độ Retouch** *(skip if already specified)*:
    - `Chuẩn Studio (Mặc định)` *(Recommended)*
    - `Tự nhiên (nhẹ — hợp hộ chiếu/visa)`
    - `Kỹ lưỡng (chỉn chu cho hồ sơ/CV)`
@@ -89,16 +89,17 @@ Always include **all** of the following blocks in the brief sent to `image-gener
    - If `Áo sơ mi trắng`: *"Completely replace the subject's top with a crisp, neat, well-fitting classic white collared button-up dress shirt tailored to the subject's gender (classic structured men's dress shirt vs elegant feminine collared white shirt with neat sleeves covering upper arms). STRICT COLLAR & BUTTON RULE: Button the shirt neatly and firmly all the way up through the second button right at the base of the throat/collarbone, leaving ONLY the single very top collar button very slightly unbuttoned to form a tiny, tidy, formal, modest opening at the base of the neck — NEVER unbutton the second button, NEVER create a wide/deep V-neck, and NEVER expose the upper chest (unless the user explicitly requests all buttons closed including the top collar button). Cleanly remove distracting necklaces/pendants for a neat studio portrait look. Match the subject's exact shoulder frame, neck proportions, torso framing, and soft studio lighting naturally with realistic fabric texture and shading."*
    - If custom outfit: describe the user's exact outfit cleanly with natural studio lighting and realistic collar/shoulder fit.
 
-### Refining Stage 1 (`v2` Iteration Rule)
-When the user requests a tweak after reviewing `v1`:
+### Refining Stage 1 (`_retouch_2`, `_retouch_3`... Non-Overwriting Rule)
+Keep `.tmp_staging` intact until Stage 1 is approved, or re-stage cleanly if needed. When the user requests a tweak after reviewing `v1` (`tengoc_retouch.jpg`):
+- **Never overwrite `tengoc_retouch.jpg`!** `finalize_retouch.py` automatically saves subsequent revisions as `tengoc_retouch_2.jpg`, `tengoc_retouch_3.jpg`, etc., keeping every version available side-by-side.
 - If **backdrop, outfit, hair, and identity in `v1` are already great** and the user only wants stronger/softer skin retouching or brighter rosy-ivory tone → stage `v1` inside `.tmp_staging/` and refine directly from `v1` so the approved shirt/backdrop/hair remain locked.
 - If the user wants to fix **identity drift, outfit fit, or major hair/lighting issues** → regenerate cleanly from the original `staged_srgb_path`.
 
 > **Tip for folders (batch)**: Process in small parallel subagent batches (2–3 at a time) and track each file's AI output path.
 
-## Step 4: Finalize Native Nano Banana Resolution (No Upscaling, No Cropping, sRGB & Quality=100)
+## Step 4: Finalize Native Nano Banana Resolution (No Upscaling, No Cropping, Auto-Versioning, sRGB & Quality=100)
 
-Run [finalize_retouch.py](./scripts/finalize_retouch.py) to save each AI-edited image at **Nano Banana's native resolution** (capped reasonably at `2400 px` long edge if ever larger — **NEVER upscaling back to old huge camera dimensions** and **NEVER cropping**; `--width` and `--height` are used strictly as aspect-ratio reference for smooth top/side backdrop padding if AI ratio drifted slightly), saving to `target_output_path` (`tengoc_retouch.jpg`) as **Baseline JPEG** (`progressive=False`, `quality=100`, `subsampling=0`, embedded `sRGB ICC`, preserved DPI):
+Run [finalize_retouch.py](./scripts/finalize_retouch.py) to save each AI-edited image at **Nano Banana's native resolution** (capped reasonably at `2400 px` long edge if ever larger — **NEVER upscaling back to old huge camera dimensions** and **NEVER cropping**; `--width` and `--height` are used strictly as aspect-ratio reference for smooth top/side backdrop padding if AI ratio drifted slightly), saving to `target_output_path` (`tengoc_retouch.jpg`, automatically auto-versioning to `tengoc_retouch_2.jpg`, `tengoc_retouch_3.jpg`... if that path already exists unless `--overwrite` is passed) as **Baseline JPEG** (`progressive=False`, `quality=100`, `subsampling=0`, embedded `sRGB ICC`, preserved DPI):
 
 ```bash
 .venv/bin/python .agents/skills/idphoto-retouch/scripts/finalize_retouch.py \
@@ -109,22 +110,32 @@ Run [finalize_retouch.py](./scripts/finalize_retouch.py) to save each AI-edited 
   --dpi <original_dpi_or_300>
 ```
 
-After finalizing, remove `/Users/anhbin/Pictures/Project/IDPhoto_Engine/.tmp_staging` (and copy a quick preview copy of `tengoc_retouch.jpg` into `<artifact_dir>/retouch_preview.jpg` if displaying inline in chat).
+After finalizing and Stage 1 approval, remove `/Users/anhbin/Pictures/Project/IDPhoto_Engine/.tmp_staging`. Copy each preview to `<artifact_dir>/retouch_preview_v<N>.jpg` when displaying inline in chat.
 
-## Step 5: Visual Inspection & Checkpoint (or Express Continuation)
+## Step 5: Visual Inspection & Checkpoint (Always Wait for Stage 1 Approval Except Express One-Shot)
 
-1. Visually inspect the finalized `*_retouch.jpg` image(s) using `read_file`:
+1. Visually inspect the finalized `*_retouch[_N].jpg` image(s) using `read_file`:
    - **Full-Frame Anti-Crop Check**: Verify headroom above hair and width of shoulders/torso match the original wide framing (no accidental AI zoom-in). If zoomed/cropped tightly, regenerate cleanly!
    - Subject identity, natural eyelashes, soft studio lighting, hair edges, and shirt collar look natural.
-2. **If Express One-Shot Mode is active** (user already provided crop size(s) and asked for no preview):
+2. **If Express One-Shot Mode is active** (user explicitly stated `"không cần preview"` / `"ko preview"` / `"chạy thẳng"` / `"làm gấp"`):
    - Proceed **immediately** without stopping into **Stage 2 (`idphoto-crop --mode crop --variant 1`)** (and Stage 3 if requested)!
-3. **Otherwise (Default Interactive Mode — STOP, display inline & ask via `ask_question`)**:
-   - Copy `tengoc_retouch.jpg` (or representative sample) to `<artifact_dir>/retouch_preview.jpg` and embed `![Kết quả Retouch](<artifact_dir>/retouch_preview.jpg)` directly in your chat message so the image renders inline right inside the chat window, alongside clickable `[tengoc_retouch.jpg](file:///...)` link + verified dimensions.
-   - Immediately call `ask_question` (`is_multi_select: true`) bundling Stage 1 approval + Stage 2 target crop size selection in 1 click *(user can type retouch revision notes in `Other` to trigger a `v2` pass)*:
-     - `Duyệt → Crop 3x4 (3×4 cm @ 600 DPI) (Recommended)`
-     - `Duyệt → Crop 4x6 (Ảnh thẻ 4×6 cm thường @ 600 DPI)`
-     - `Duyệt → Crop 4x6_hc (Hộ chiếu VN 4×6 @ 600 DPI — mặt 75%, nền #ffffff)`
-     - `Duyệt → Crop 2x3 (2×3 cm @ 900 DPI)`
-     - `Duyệt → Crop 3.5x4.5 (Visa Châu Âu @ 600 DPI)`
-     - `Duyệt → Crop 5x5 (Visa Mỹ 2×2 in @ 300 DPI, ≤ 240 KB)`
-     - `Dừng tại đây (chỉ giữ ảnh Retouch)`
+3. **Otherwise (Default — ALWAYS pause for Stage 1 approval, display inline & ask via `ask_question`)**:
+   - Copy the saved output (`tengoc_retouch.jpg` or `tengoc_retouch_N.jpg`) to `<artifact_dir>/retouch_preview_v<N>.jpg`.
+   - **MANDATORY CHAT DISPLAY RULE**: In the **same turn** right above `ask_question`, emit visible markdown text containing `![Kết quả Retouch](<artifact_dir>/retouch_preview_v<N>.jpg)` and clickable `[<ten_file>](file:///...)` link + verified dimensions. **NEVER call `ask_question` with empty text!**
+   - Branch `ask_question` cleanly based on whether the prompt ALREADY specified target crop size(s):
+     - **Case A — Crop size(s) ALREADY specified in prompt** (e.g., `"visa Mỹ"` → `5x5`, `"hộ chiếu vn"` → `4x6_hc`, `"3x4"`...):
+       - **Do NOT ask which crop size to pick!** Call `ask_question` (`is_multi_select: false`) to approve Stage 1 version:
+         - `Duyệt bản hiện tại (*_retouch[_N].jpg) → sang Crop <size> (Recommended)`
+         - *(Only when `N >= 2`, list earlier kept versions so user can pick e.g. `Chọn bản đầu tiên (*_retouch.jpg) → sang Crop <size>`, `Chọn bản *_retouch_2.jpg → sang Crop <size>`...)*
+         - `Dừng tại đây (chỉ giữ ảnh Retouch)`
+         - *(User can type retouch revision notes in `Other` to generate the next `_retouch_<N+1>.jpg` version)*
+     - **Case B — Crop size(s) NOT yet specified in prompt**:
+       - Call `ask_question` (`is_multi_select: true`) bundling Stage 1 version approval & Stage 2 target crop size selection *(user can type retouch revision notes in `Other` to generate `_retouch_<N+1>.jpg`; when `N >= 2`, also include options or let user pick between `*_retouch.jpg` and `*_retouch_N.jpg`)*:
+         - `Duyệt → Crop 3x4 (3×4 cm @ 600 DPI) (Recommended)`
+         - `Duyệt → Crop 4x6 (Ảnh thẻ 4×6 cm thường @ 600 DPI)`
+         - `Duyệt → Crop 4x6_hc (Hộ chiếu VN 4×6 @ 600 DPI — mặt 75%, nền #ffffff)`
+         - `Duyệt → Crop 2x3 (2×3 cm @ 900 DPI)`
+         - `Duyệt → Crop 3.5x4.5 (Visa Châu Âu @ 600 DPI)`
+         - `Duyệt → Crop 5x5 (Visa Mỹ 2×2 in @ 300 DPI, ≤ 240 KB)`
+         - `Dừng tại đây (chỉ giữ ảnh Retouch)`
+   - Pass the **exact approved retouch file path** (e.g. `tengoc_retouch.jpg` or `tengoc_retouch_2.jpg`) into Stage 2 so the cropped output keeps its exact stem (`tengoc_retouch_2_5x5.jpg`).
