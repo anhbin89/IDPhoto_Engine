@@ -25,12 +25,17 @@ Gọi **1 lần `ask_question`** cho các mục **chưa nêu hoặc chưa ngầm
    - `Áo sơ mi trắng` *(Recommended nếu áo thường ngày)*
    - `Giữ nguyên áo gốc`
    - `Áo khác tuỳ chọn (nhập mô tả ở Other)`
-3. **Mức độ Retouch**:
+3. **Mức độ Retouch** *(4 hướng độc lập ngang hàng)*:
    - `Chuẩn Studio (Mặc định)` *(Recommended)*
-   - `Tự nhiên (nhẹ — hợp hộ chiếu/visa)`
    - `Kỹ lưỡng (chỉn chu cho hồ sơ/CV)`
-   - `Customize (Tuỳ chỉnh chi tiết từng mục ở bước tiếp theo)`
+   - `Tự nhiên (nhẹ — hợp hộ chiếu/visa)`
+   - `Customize (Tuỳ chỉnh chi tiết 4 nhóm ở bước tiếp theo)`
    - *(Ghi chú thêm qua `Other`: khử chói kính, trắng răng nhẹ, xoá mụn...)*
+
+**Phân nhánh 4 hướng độc lập**:
+- **Hướng 1 (`Chuẩn Studio`) · Hướng 2 (`Kỹ lưỡng`) · Hướng 3 (`Tự nhiên`)**: chạy thẳng sang Step 2 → Step 3 bằng prompt trọn gói tương ứng (không mở hộp phụ).
+- **Hướng 4 (`Customize`)**: nhảy sang **Step 1b** (1 hộp duyệt phụ 4 nhóm độc lập) và lắp prompt riêng từ 4 nhóm đó (không trộn với prompt trọn gói của 3 hướng trên).
+- **Chạy tắt**: Nếu prompt đầu đã nêu sẵn `"customize"` cùng phông & áo → nhảy thẳng vào hộp **Step 1b** luôn (không hỏi lại Step 1).
 
 Nếu input là **folder**, áp dụng chung cho toàn bộ ảnh trừ khi người dùng chỉ định riêng.
 
@@ -39,10 +44,10 @@ Nếu input là **folder**, áp dụng chung cho toàn bộ ảnh trừ khi ngư
 Gọi **1 hộp `ask_question` duy nhất** gồm 4 nhóm sau:
 
 1. **Mức nền da** *(`is_multi_select: false`)*:
-   - `Chuẩn Studio — da sáng mịn, trắng hồng nhẹ, còn vân da tự nhiên (Recommended)`
-   - `Tự nhiên — cân sáng/màu nhẹ, giữ nguyên vân da (hợp hộ chiếu/visa)`
-   - `Kỹ lưỡng — da trắng hồng mịn rõ, làm đều sắc tố mạnh (hợp hồ sơ/CV)`
-   - `Giữ nguyên nền da gốc (chỉ cân sáng & cân bằng trắng)`
+   - `Studio — da sáng mịn, trắng hồng nhẹ, còn vân da tự nhiên (Recommended)`
+   - `Tự nhiên — cân sáng/màu nhẹ, giữ nguyên vân da`
+   - `Kỹ lưỡng — da trắng hồng mịn rõ, làm đều sắc tố mạnh`
+   - `Không chỉnh — giữ nguyên nền da gốc (chỉ cân sáng & cân bằng trắng)`
 2. **Chi tiết khuôn mặt** *(`is_multi_select: true`)*:
    - `Xoá mụn, thâm & tàn nhang (giữ nốt ruồi nhận diện)`
    - `Giảm bọng mắt & quầng thâm`
@@ -85,21 +90,20 @@ Với mỗi ảnh trong `manifest.json`, gọi `image-generator` (folder nhiều
    - *"Edit the provided reference portrait photo directly. Preserve 100% of the subject's exact facial identity, bone structure, exact eye/eyebrow/nose/mouth/ear shapes, facial proportions, distinctive permanent identity moles/birthmarks, hairstyle shape, and authentic likeness. CRITICAL FRAMING RULE: Preserve 100% of the exact original wide camera framing, camera distance, zoom level, head-to-frame proportion, full empty headroom above the hair, and full shoulders/arms/chest/torso visible in the input photo. DO NOT zoom in, DO NOT crop tighter, and DO NOT reframe into a close-up passport/ID headshot — keep all original margins wide and uncropped so the photo can later be cropped into multiple aspect ratios."*
 2. **Global Vietnamese Studio Lighting, Anti-Harsh-Contrast & Natural-Lashes Rule (Always Include in ALL Presets)**:
    - *"Use soft, diffused frontal studio beauty lighting with LOW harsh micro-contrast on skin folds and wrinkles (NEVER apply gritty clarity/high-contrast sharpening that accentuates creases or pores). Match brightness and skin tone seamlessly across both the face and neck. CRITICAL EYE/LASH RULE: Keep the subject's exact natural eyelashes and eye makeup from the original photo — NEVER add false eyelashes, lash extensions, thick/long mascara, or heavy eyeliner in any preset unless explicitly requested."*
-3. **Retouch Block (3 Fast Presets HOẶC Modular `Customize`)**:
-   - **Nếu chọn 1 trong 3 Fast Presets**:
-     - **Tự nhiên *(Hộ chiếu / Visa khắt khe)***:
-       - *"Apply subtle, realistic ID-photo retouching suitable for strict passport/visa standards: gentle balanced studio exposure and neutral white-balance correction, clean even natural skin tone across face and neck, light temporary blemish and oil-shine reduction while fully preserving real skin texture and pores, soft lifting of harsh shadows inside under-eye areas (~35–40%), and clean tidy stray flyaway hairs."*
-     - **Chuẩn Studio *(Mặc định — Chuẩn ảnh thẻ sáng mịn tự nhiên)***:
-       - *"Apply clean, flattering Vietnamese photo-studio retouching: soft diffused beauty lighting, smooth and brighten the complexion cleanly to a luminous, natural light rosy-ivory tone ('sáng mịn trắng hồng nhẹ') matched evenly across face and neck while preserving fine realistic skin texture (never plastic or waxy); fade temporary blemishes, oil shine, freckles, and uneven pigmentation by ~65–75% (while keeping distinctive identity moles intact); soften under-eye bags and dark circles by ~65–70%; softly lift dark contrast in forehead, eye-corner, nasolabial, and neck lines by ~45–50%; brighten eyes subtly; add a gentle natural healthy rosy lip tint; neatly tidy stray flyaway hairs; subtly blend exposed pale/gray roots at the crown/front hairline into the main hair color (unless the subject has naturally uniform gray/white hair); and straighten minor head/shoulder tilt if needed."*
-     - **Kỹ lưỡng *(Làm đẹp tiệm ảnh VN cho hồ sơ / CV)***:
-       - *"Apply polished high-end Vietnamese beauty-studio retouching (soft frequency-separation look) while keeping 100% authentic likeness and subtle natural skin realism (never cartoonish): brighten and shift the complexion noticeably fairer, fresher, and more luminous with a healthy rosy-ivory/rosy-pink studio tone ('da sáng mịn, trắng hồng') seamlessly matched across both face and neck (removing dull yellowish/tan cast); cleanly remove 85–95% of freckles, melasma patches, dark spots, and blemishes on cheeks/forehead/temples (still preserving clear distinctive identity moles); reduce under-eye bags, puffiness, and dark circles by ~75–85%; smoothly soften harsh forehead, nasolabial, and neck wrinkles by ~60–70% for a genuinely rested, radiant, flattering look; keep eyes crisp and bright; add a fresh flattering rosy-pink lip tint; neatly tidy stray hairs and blend exposed pale/gray hairline roots cleanly into the main hair tone."*
-     - **Luôn nối thêm câu điều kiện kính cho cả 3 preset nhanh**: *"If the subject wears eyeglasses, cleanly reduce harsh lens glare while keeping the glasses and natural eyes intact."*
-   - **Nếu chọn `Customize` (Cơ chế Mô-đun độc lập — tích mục nào mới ghép câu lệnh tương ứng, mục không tích giữ nguyên tự nhiên như ảnh gốc)**:
+3. **Retouch Block (4 hướng độc lập — chọn đúng 1 hướng, KHÔNG trộn lẫn)**:
+   - **Hướng 1 — `Chuẩn Studio` *(trọn gói mặc định)***:
+     - *"Apply clean, flattering Vietnamese photo-studio retouching: soft diffused beauty lighting, smooth and brighten the complexion cleanly to a luminous, natural light rosy-ivory tone ('sáng mịn trắng hồng nhẹ') matched evenly across face and neck while preserving fine realistic skin texture (never plastic or waxy); fade temporary blemishes, oil shine, freckles, and uneven pigmentation by ~65–75% (while keeping distinctive identity moles intact); soften under-eye bags and dark circles by ~65–70%; softly lift dark contrast in forehead, eye-corner, nasolabial, and neck lines by ~45–50%; brighten eyes subtly; add a gentle natural healthy rosy lip tint; neatly tidy stray flyaway hairs; subtly blend exposed pale/gray roots at the crown/front hairline into the main hair color (unless the subject has naturally uniform gray/white hair); and straighten minor head/shoulder tilt if needed."*
+   - **Hướng 2 — `Kỹ lưỡng` *(trọn gói hồ sơ / CV)***:
+     - *"Apply polished high-end Vietnamese beauty-studio retouching (soft frequency-separation look) while keeping 100% authentic likeness and subtle natural skin realism (never cartoonish): brighten and shift the complexion noticeably fairer, fresher, and more luminous with a healthy rosy-ivory/rosy-pink studio tone ('da sáng mịn, trắng hồng') seamlessly matched across both face and neck (removing dull yellowish/tan cast); cleanly remove 85–95% of freckles, melasma patches, dark spots, and blemishes on cheeks/forehead/temples (still preserving clear distinctive identity moles); reduce under-eye bags, puffiness, and dark circles by ~75–85%; smoothly soften harsh forehead, nasolabial, and neck wrinkles by ~60–70% for a genuinely rested, radiant, flattering look; keep eyes crisp and bright; add a fresh flattering rosy-pink lip tint; neatly tidy stray hairs and blend exposed pale/gray hairline roots cleanly into the main hair tone."*
+   - **Hướng 3 — `Tự nhiên` *(trọn gói hộ chiếu / visa khắt khe)***:
+     - *"Apply subtle, realistic ID-photo retouching suitable for strict passport/visa standards: gentle balanced studio exposure and neutral white-balance correction, clean even natural skin tone across face and neck, light temporary blemish and oil-shine reduction while fully preserving real skin texture and pores, soft lifting of harsh shadows inside under-eye areas (~35–40%), and clean tidy stray flyaway hairs."*
+   - Với cả 3 hướng trọn gói (Hướng 1–3), luôn nối thêm: *"If the subject wears eyeglasses, cleanly reduce harsh lens glare while keeping the glasses and natural eyes intact."*
+   - **Hướng 4 — `Customize` *(Mô-đun độc lập — KHÔNG dùng prompt trọn gói của Hướng 1–3; tích mục nào mới ghép câu lệnh tương ứng, không tích giữ tự nhiên như ảnh gốc)***:
      - *Nhóm 1 — Mức nền da (chỉ xử lý nền da & ánh sáng mặt-cổ, không tự ý thêm hiệu ứng của nhóm 2–4)*:
+       - `Studio`: *"Smooth and brighten the complexion cleanly to a luminous, natural light rosy-ivory tone ('sáng mịn trắng hồng nhẹ') matched evenly across face and neck while preserving fine realistic skin texture (never plastic or waxy)."*
        - `Tự nhiên`: *"Apply gentle balanced studio exposure, neutral white-balance, and clean even natural skin tone across face and neck while fully preserving real skin texture and pores."*
-       - `Chuẩn Studio`: *"Smooth and brighten the complexion cleanly to a luminous, natural light rosy-ivory tone ('sáng mịn trắng hồng nhẹ') matched evenly across face and neck while preserving fine realistic skin texture (never plastic or waxy)."*
        - `Kỹ lưỡng`: *"Brighten and shift the complexion noticeably fairer, fresher, and more luminous with a healthy rosy-ivory/rosy-pink studio tone ('da sáng mịn, trắng hồng') seamlessly matched across face and neck, removing dull yellowish/tan cast while keeping subtle realistic skin texture."*
-       - `Giữ nguyên nền da gốc`: *"Keep the subject's original skin texture and tone completely intact, only correcting overall exposure and neutral white balance."*
+       - `Không chỉnh`: *"Keep the subject's original skin texture and tone completely intact, only correcting overall exposure and neutral white balance."*
      - *Nhóm 2 — Chi tiết khuôn mặt (chỉ ghép mục được tích)*:
        - `Xoá mụn, thâm & tàn nhang`: *"Cleanly remove temporary blemishes, oil shine, freckles, and dark spots while strictly preserving distinctive permanent identity moles."*
        - `Giảm bọng mắt & quầng thâm`: *"Soften under-eye bags, puffiness, and dark circles naturally (~65–75%)."*
