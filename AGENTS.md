@@ -27,11 +27,11 @@ description: Quy tắc bất biến toàn cục & định tuyến 3 giai đoạn
 - Hậu tố `*_retouch_<kichthuoc>*` → **GĐ3 (`idphoto-print-sheet`)**
 
 ### Tự nhận diện cỡ ảnh & phông (không hỏi lại khi đã nêu)
-- `"visa Mỹ"` / `"5x5"` / `"2x2"` → `5x5` + phông trắng `#ffffff`
+- `"visa Mỹ"` / `"5x5"` / `"2x2in"` → `5x5` + phông trắng `#ffffff`
 - `"hộ chiếu vn"` / `"hộ chiếu Việt Nam"` / `"4x6 hộ chiếu"` / `"4x6_hc"` → `4x6_hc` + phông trắng `#ffffff`
 - `"visa Châu Âu"` / `"Schengen"` / `"3.5x4.5"` → `3.5x4.5` + phông trắng `#ffffff`
 - `"2x3"`, `"3x4"`, `"4x6"` *(không kèm chữ hộ chiếu)* → đúng cỡ `2x3`, `3x4`, `4x6` (**KHÔNG** tự chuyển `"4x6"` sang `4x6_hc`).
-- Mọi ảnh thẻ phông trắng (kể cả `4x6` thường & `4x6_hc`) đều dùng nền trắng tinh **`#ffffff`** do **Nano Banana xử lý trực tiếp ở GĐ1** — không dùng script Python chỉnh/ép màu nền ở GĐ2.
+- Mọi ảnh thẻ phông trắng (kể cả `4x6` thường & `4x6_hc`) đều dùng nền trắng tinh **`#ffffff`** do **Nano Banana xử lý trực tiếp ở GĐ1**.
 
 ### Chế độ Chạy Một Mạch (Express One-Shot) vs Mặc định
 - **Express One-Shot**: Khi prompt đầu đã nêu đủ lựa chọn cần thiết *(phông + trang phục + cỡ crop [+ số tấm/khổ sheet]; retouch mặc định `Chuẩn Studio`)* **VÀ** ghi rõ **`"không cần preview"` / `"ko preview"` / `"chạy thẳng"` / `"làm gấp"`** → bỏ qua mọi `ask_question` & `--mode preview`, chạy thẳng GĐ1 → GĐ2 (`--mode crop --variant 1`) → GĐ3 (nếu yêu cầu).
