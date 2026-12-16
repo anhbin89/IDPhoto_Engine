@@ -50,7 +50,7 @@ Chỉ xuất thẳng trong 1 lệnh khi:
 
 - Mặc định: nền `#CCCCCC`, căn giữa từng tờ (`--top-left` để dồn góc trên-trái), lề/khe tự co giãn `0.20 → 0.05 cm` (`--margin`, `--gap`, `--min-margin` để chỉnh), `300 DPI` (`--dpi 600` nếu cần), `sRGB` Baseline JPEG `quality=100`, `subsampling=0`.
 
-## Lệnh mẫu
+## Lệnh mẫu *(macOS/Linux dùng `.venv/bin/python`, Windows dùng `.venv\Scripts\python.exe`)*
 
 ```bash
 # Chạy thẳng 1 — Số tấm + khổ rẻ nhất (auto):

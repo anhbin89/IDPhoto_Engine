@@ -24,7 +24,7 @@ _LIB_DIR = _SCRIPT_DIR.parents[2] / "lib"
 if str(_LIB_DIR) not in sys.path:
     sys.path.insert(0, str(_LIB_DIR))
 
-from image_io import ensure_venv, init_image_backends, load_image_srgb  # noqa: E402
+from image_io import cleanup_staging_dir, ensure_venv, init_image_backends, load_image_srgb  # noqa: E402
 
 ensure_venv(__file__, project_root=_SCRIPT_DIR.parents[3])
 init_image_backends()
@@ -186,8 +186,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Finalize Stage 1 retouched image at Nano Banana's native resolution (no upscaling, no cropping)."
     )
-    parser.add_argument("--ai-image", required=True, help="Path to AI-retouched image.")
-    parser.add_argument("--target-output", required=True, help="Destination path (tengoc_retouch.jpg).")
+    parser.add_argument("--ai-image", default=None, help="Path to AI-retouched image.")
+    parser.add_argument("--target-output", default=None, help="Destination path (tengoc_retouch.jpg).")
+    parser.add_argument(
+        "--cleanup-staging",
+        nargs="?",
+        const="__ALL__",
+        default=None,
+        metavar="STAGING_SUBDIR",
+        help="Safely delete .tmp_staging (or a job subdir inside .tmp_staging). Can run standalone or after finalize.",
+    )
     parser.add_argument(
         "--width",
         type=int,
@@ -220,6 +228,25 @@ def main() -> None:
         help="Overwrite target-output if it already exists (default: auto-version _2, _3...).",
     )
     args = parser.parse_args()
+    project_root = _SCRIPT_DIR.parents[3]
+
+    if not args.ai_image and not args.target_output:
+        if args.cleanup_staging is None:
+            parser.error("Cần truyền --ai-image & --target-output, hoặc --cleanup-staging.")
+        target = None if args.cleanup_staging == "__ALL__" else args.cleanup_staging
+        cleaned = cleanup_staging_dir(target=target, project_root=project_root)
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        print(
+            json.dumps(
+                {"cleaned_staging": cleaned, "elapsed_ms": elapsed_ms},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return
+
+    if not args.ai_image or not args.target_output:
+        parser.error("Cần truyền đủ cả --ai-image và --target-output.")
 
     ai_path = Path(args.ai_image).expanduser().resolve()
     requested_out_path = Path(args.target_output).expanduser().resolve()
@@ -237,6 +264,10 @@ def main() -> None:
         print(f"[CẢNH BÁO] {frame_warn}", file=sys.stderr)
 
     save_jpeg_srgb(img, out_path, dpi=(args.dpi, args.dpi), quality=args.quality)
+    cleaned_staging: list[str] = []
+    if args.cleanup_staging is not None:
+        target = None if args.cleanup_staging == "__ALL__" else args.cleanup_staging
+        cleaned_staging = cleanup_staging_dir(target=target, project_root=project_root)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
 
     warnings = [w for w in (icc_warn, frame_warn) if w]
@@ -255,6 +286,8 @@ def main() -> None:
         "file_size_kb": round(out_path.stat().st_size / 1024.0, 1),
         "elapsed_ms": elapsed_ms,
     }
+    if cleaned_staging:
+        result["cleaned_staging"] = cleaned_staging
     if warnings:
         result["warnings"] = warnings
     print(json.dumps(result, ensure_ascii=False, indent=2))

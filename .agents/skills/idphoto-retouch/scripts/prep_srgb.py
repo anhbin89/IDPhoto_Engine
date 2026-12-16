@@ -37,6 +37,7 @@ from image_io import (  # noqa: E402
     ensure_venv,
     init_image_backends,
     load_image_raw_with_meta,
+    prune_stale_staging,
     valid_dpi,
 )
 
@@ -115,10 +116,21 @@ def main() -> None:
         default=DEFAULT_AI_MAX_EDGE,
         help=f"Max long edge in px when resizing files > 2MB for Nano Banana (default: {DEFAULT_AI_MAX_EDGE}).",
     )
+    parser.add_argument(
+        "--stale-hours",
+        type=float,
+        default=24.0,
+        help="Auto-prune stale jobs inside .tmp_staging older than N hours (default: 24; <=0 to disable).",
+    )
     args = parser.parse_args()
 
     input_path = Path(args.input).expanduser().resolve()
     work_dir = Path(args.work_dir).expanduser().resolve()
+    pruned_staging = prune_stale_staging(
+        max_age_hours=args.stale_hours,
+        exclude=work_dir,
+        project_root=_SCRIPT_DIR.parents[3],
+    )
     staged_dir = work_dir / "staged_srgb"
     staged_dir.mkdir(parents=True, exist_ok=True)
 
@@ -216,6 +228,9 @@ def main() -> None:
         "warnings": warnings,
         "items": entries,
     }
+
+    if pruned_staging:
+        manifest["pruned_stale_staging"] = pruned_staging
 
     manifest_path = work_dir / "manifest.json"
     with open(manifest_path, "w", encoding="utf-8") as f:

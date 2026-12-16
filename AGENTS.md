@@ -6,7 +6,7 @@ description: Quy tắc bất biến toàn cục & định tuyến 3 giai đoạn
 
 ## 1. Luật bất biến toàn cục
 - **Bảo toàn file gốc**: Không bao giờ ghi đè, xoá hoặc chỉnh sửa trực tiếp file/folder đầu vào. Mọi output đặt **ngang hàng** ngay bên cạnh input.
-- **Thực thi script**: Luôn gọi trực tiếp `.venv/bin/python`. **Không** chạy thêm lệnh kiểm tra ICC rời rạc (`python3 -c`, `sips`, `exiftool`...) trước/sau script — đọc kết quả trực tiếp từ JSON/log trả về của script.
+- **Thực thi script**: Luôn gọi trực tiếp `.venv/bin/python` *(macOS/Linux)* hoặc `.venv\Scripts\python.exe` *(Windows)*. **Không** chạy thêm lệnh kiểm tra ICC rời rạc (`python3 -c`, `sips`, `exiftool`...) trước/sau script — đọc kết quả trực tiếp từ JSON/log trả về của script.
 - **Chuẩn xuất file (cả 3 giai đoạn)**: Mọi JPEG xuất ra đều nhúng **ICC `sRGB`**, **Baseline JPEG (`progressive=False`)**, **`quality=100`**, **`subsampling=0`** *(riêng `5x5` tự hạ nhẹ nếu vượt `240 KB` cho DS-160)*. Chuyển màu (`sRGB`/CMYK/RGBA/untagged) và lọc file rác hệ thống (`.DS_Store`, `._*`, `Thumbs.db`) đã được xử lý tự động qua `.agents/lib/`.
 - **Bảo toàn nhận diện**: Giữ nguyên **100%** cấu trúc xương mặt, tỷ lệ ngũ quan, nốt ruồi/đặc điểm cố định và độ chân thực da; tuyệt đối không tự thêm mi giả/nối mi hay trang điểm mắt nặng.
 - **Ảnh kéo thả (`.user_uploaded/`)**: Nhắc nhẹ người dùng copy đường dẫn Finder (`Option + Cmd + C`) dán vào chat để output nằm ngang hàng đúng tên gốc trên máy.
@@ -38,7 +38,7 @@ description: Quy tắc bất biến toàn cục & định tuyến 3 giai đoạn
 - **Chế độ Mặc định**:
   - **Không hỏi lại** những mục đã nêu/ngầm định trong prompt. **Ngoại lệ**: GĐ1 (Retouch) **luôn dừng duyệt** sau khi Nano Banana tạo ảnh trước khi sang GĐ2 (trừ Express One-Shot).
   - Mọi điểm dừng duyệt/chuyển giai đoạn **bắt buộc gọi `ask_question`** (không hỏi chay bằng chữ).
-  - **Luật hiển thị ảnh preview bắt buộc**: Lưu/copy preview GĐ1 và 1×3 GĐ2 vào `/Users/anhbin/.gemini/antigravity/brain/<conversation-id>/...` và **trong cùng lượt gọi `ask_question`**, bắt buộc xuất chữ Markdown chứa `![Mô tả](<artifact_dir>/anh.jpg)` + link `[Mở file](file:///...)` ngay phía trên hộp `ask_question` (tuyệt đối không để tin nhắn trống).
+  - **Luật hiển thị ảnh preview bắt buộc**: Lưu/copy preview GĐ1 và 1×3 GĐ2 vào `<artifact_dir>/...` và **trong cùng lượt gọi `ask_question`**, bắt buộc xuất chữ Markdown chứa `![Mô tả](<artifact_dir>/anh.jpg)` + link `[Mở file](file:///...)` ngay phía trên hộp `ask_question` (tuyệt đối không để tin nhắn trống).
 
 ## 4. Skills chuyên biệt (Đọc đúng skill trước khi chạy từng giai đoạn)
 - **GĐ1 (Retouch + Phông + Áo)**: `idphoto-retouch`

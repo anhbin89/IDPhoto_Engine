@@ -45,6 +45,7 @@ Chỉ hỏi qua `ask_question` (`is_multi_select: true`) khi chưa biết cỡ �
 Chạy trực tiếp `--mode preview` (không cần mở ảnh gốc đoán toạ độ trước):
 
 ```bash
+# macOS/Linux (Windows dùng .venv\Scripts\python.exe):
 .venv/bin/python .agents/skills/idphoto-crop/scripts/crop_idphoto.py \
   --mode preview \
   --input "/path/to/tengoc_retouch.jpg_or_folder" \
@@ -53,7 +54,7 @@ Chạy trực tiếp `--mode preview` (không cần mở ảnh gốc đoán to�
 ```
 *(Nếu preview nhiều cỡ cùng lúc, truyền thư mục cho `--preview-out <artifact_dir>/crop_previews`.)*
 
-Script tự tiền lưu sẵn 3 bản crop chuẩn in vào `/tmp/idphoto_engine_crop_cache/` để Step 3 xuất trong `~20 ms`. Trong cùng lượt:
+Script tự tiền lưu sẵn 3 bản crop chuẩn in vào `<temp>/idphoto_engine_crop_cache/` (`tempfile.gettempdir()`) để Step 3 xuất trong `~20 ms`. Trong cùng lượt:
 1. **Không** gọi `read_file` mở ảnh preview trừ khi `face_detected: false` hoặc `warnings` khác rỗng.
 2. **Hiển thị trực tiếp trong chat** ngay phía trên `ask_question` bằng `![Preview 3 khung crop](<artifact_dir>/crop_preview_<size>.jpg)` + link `[Mở ảnh lớn](file://...)` (+ cảnh báo hồ sơ nếu có).
 3. Gọi **`ask_question`**:

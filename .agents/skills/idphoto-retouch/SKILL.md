@@ -70,12 +70,12 @@ Gọi **1 hộp `ask_question` duy nhất** gồm 4 nhóm sau:
 
 ## Step 2: Prepare sRGB Inputs (Zero `read_file`)
 
-Chạy [prep_srgb.py](./scripts/prep_srgb.py) (tạo staging trong workspace để `image-generator` đọc được ngay; giữ nguyên `.tmp_staging` cho đến khi GĐ1 được duyệt rồi xoá sạch):
+Chạy [prep_srgb.py](./scripts/prep_srgb.py) (tạo staging tương đối trong workspace `.tmp_staging/<job_name>` để `image-generator` đọc được ngay; script cũng tự dọn các job cũ hơn `24h`; trên Windows thay `.venv/bin/python` bằng `.venv\Scripts\python.exe`):
 
 ```bash
 .venv/bin/python .agents/skills/idphoto-retouch/scripts/prep_srgb.py \
   --input "/path/to/input_file_or_folder" \
-  --work-dir "/Users/anhbin/Pictures/Project/IDPhoto_Engine/.tmp_staging/<job_name>"
+  --work-dir ".tmp_staging/<job_name>"
 ```
 
 Script tự bỏ qua giải mã với JPEG `sRGB <= 2 MB` đúng chiều EXIF, tự thu gọn ảnh `> 2 MB` về cạnh dài tối đa `2048 px` trước khi chuyển ICC `sRGB`, và xuất `<work-dir>/manifest.json`.
@@ -141,6 +141,7 @@ Với mỗi ảnh trong `manifest.json`, gọi `image-generator` (folder nhiều
 Chạy [finalize_retouch.py](./scripts/finalize_retouch.py) để lưu đúng độ phân giải gốc của Nano Banana (giới hạn trần `2400 px`, tự tăng `_2`, `_3` nếu file đích đã tồn tại, chuẩn `sRGB` Baseline JPEG `quality=100`, `subsampling=0`):
 
 ```bash
+# macOS/Linux (Windows dùng .venv\Scripts\python.exe):
 .venv/bin/python .agents/skills/idphoto-retouch/scripts/finalize_retouch.py \
   --ai-image "<ai_generated_image_path>" \
   --target-output "/path/to/tengoc_retouch.jpg" \
@@ -149,7 +150,12 @@ Chạy [finalize_retouch.py](./scripts/finalize_retouch.py) để lưu đúng đ
   --dpi <original_dpi_or_300>
 ```
 
-Sau khi GĐ1 được duyệt, xoá sạch `/Users/anhbin/Pictures/Project/IDPhoto_Engine/.tmp_staging`.
+**Dọn `.tmp_staging` an toàn (KHÔNG chạy `rm -rf` thủ công)**:
+- Ở **Express One-Shot** (hoặc ảnh cuối của folder): truyền kèm `--cleanup-staging ".tmp_staging/<job_name>"` ngay trong lệnh `finalize_retouch.py` trên.
+- Ở **Chế độ Mặc định**: sau khi người dùng duyệt GĐ1 ở Step 5, chạy độc lập:
+```bash
+.venv/bin/python .agents/skills/idphoto-retouch/scripts/finalize_retouch.py --cleanup-staging
+```
 
 ## Step 5: Approval Checkpoint (Zero `read_file`)
 

@@ -15,14 +15,23 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
 from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from PIL import Image
+
+_LIB_DIR = Path(__file__).resolve().parent
+_PROJECT_ROOT = _LIB_DIR.parents[1]
+if str(_LIB_DIR) not in sys.path:
+    sys.path.insert(0, str(_LIB_DIR))
+
+STAGING_DIR_NAME = ".tmp_staging"
 
 DPI_DEFAULT = 300
 CM_PER_INCH = 2.54
@@ -61,6 +70,12 @@ SIZE_PATTERN = re.compile(
 _BACKENDS_INITIALIZED = False
 HEIF_AVAILABLE = False
 PSD_AVAILABLE = False
+
+_PIL_IMAGE: Any = None
+_PIL_IMAGE_OPS: Any = None
+_PSD_IMAGE: Any = None
+_PSD_RESOURCE: Any = None
+_COLOR_SRGB: Any = None
 
 
 def configure_utf8_io() -> None:
@@ -139,16 +154,24 @@ def ensure_venv(script_path: Path | str, project_root: Path | None = None) -> No
 def init_image_backends() -> tuple[bool, bool]:
     """
     Khởi tạo Pillow (tắt giới hạn DecompressionBomb cho ảnh độ phân giải lớn),
-    đăng ký pillow-heif và kiểm tra psd-tools.
+    đăng ký pillow-heif, nạp `color_srgb` và kiểm tra psd-tools (cache ở module-level
+    để tránh import lặp lại trong từng hàm mà vẫn an toàn cho `ensure_venv()`).
     Trả về `(heif_available, psd_available)`.
     """
     global _BACKENDS_INITIALIZED, HEIF_AVAILABLE, PSD_AVAILABLE
+    global _PIL_IMAGE, _PIL_IMAGE_OPS, _PSD_IMAGE, _PSD_RESOURCE, _COLOR_SRGB
     if _BACKENDS_INITIALIZED:
         return HEIF_AVAILABLE, PSD_AVAILABLE
 
-    from PIL import Image as PilImage
+    from PIL import Image as PilImage, ImageOps
 
     PilImage.MAX_IMAGE_PIXELS = None
+    _PIL_IMAGE = PilImage
+    _PIL_IMAGE_OPS = ImageOps
+
+    import color_srgb as color_srgb_mod
+
+    _COLOR_SRGB = color_srgb_mod
 
     try:
         import pillow_heif  # type: ignore
@@ -159,10 +182,15 @@ def init_image_backends() -> tuple[bool, bool]:
         HEIF_AVAILABLE = False
 
     try:
-        import psd_tools  # noqa: F401
+        from psd_tools import PSDImage
+        from psd_tools.constants import Resource
 
+        _PSD_IMAGE = PSDImage
+        _PSD_RESOURCE = Resource
         PSD_AVAILABLE = True
     except Exception:
+        _PSD_IMAGE = None
+        _PSD_RESOURCE = None
         PSD_AVAILABLE = False
 
     _BACKENDS_INITIALIZED = True
@@ -328,10 +356,10 @@ def sanitize_exif(exif_obj: Any) -> bytes | None:
 
 
 def _extract_psd_dpi_exact(psd: Any) -> tuple[float, float] | None:
-    from psd_tools.constants import Resource
-
+    if _PSD_RESOURCE is None:
+        return None
     try:
-        res_info = psd.image_resources.get_data(Resource.RESOLUTION_INFO)
+        res_info = psd.image_resources.get_data(_PSD_RESOURCE.RESOLUTION_INFO)
         if res_info is not None:
             dx = res_info.horizontal / 65536.0
             dy = res_info.vertical / 65536.0
@@ -342,14 +370,13 @@ def _extract_psd_dpi_exact(psd: Any) -> tuple[float, float] | None:
 
 
 def _extract_psd_exif(psd: Any) -> bytes | None:
-    from PIL import Image as PilImage
-    from psd_tools.constants import Resource
-
-    for res_id in (Resource.EXIF_DATA_1, Resource.EXIF_DATA_3):
+    if _PSD_RESOURCE is None or _PIL_IMAGE is None:
+        return None
+    for res_id in (_PSD_RESOURCE.EXIF_DATA_1, _PSD_RESOURCE.EXIF_DATA_3):
         try:
             raw = psd.image_resources.get_data(res_id)
             if isinstance(raw, (bytes, bytearray)) and raw:
-                exif = PilImage.Exif()
+                exif = _PIL_IMAGE.Exif()
                 exif.load(bytes(raw))
                 cleaned = sanitize_exif(exif)
                 if cleaned:
@@ -360,10 +387,10 @@ def _extract_psd_exif(psd: Any) -> bytes | None:
 
 
 def _extract_psd_icc(psd: Any) -> bytes | None:
-    from psd_tools.constants import Resource
-
+    if _PSD_RESOURCE is None:
+        return None
     try:
-        raw_icc = psd.image_resources.get_data(Resource.ICC_PROFILE)
+        raw_icc = psd.image_resources.get_data(_PSD_RESOURCE.ICC_PROFILE)
         if isinstance(raw_icc, (bytes, bytearray)) and raw_icc:
             return bytes(raw_icc)
     except Exception:
@@ -380,23 +407,16 @@ def load_image_raw_with_meta(
     Trả về `(pil_img, icc_bytes, dpi_tuple, exif_bytes)`.
     """
     init_image_backends()
-    from PIL import Image as PilImage, ImageOps
-
-    lib_dir = Path(__file__).resolve().parent
-    if str(lib_dir) not in sys.path:
-        sys.path.insert(0, str(lib_dir))
-    from color_srgb import extract_icc_profile
 
     ext = path.suffix.lower()
     if ext in PSD_EXTS:
-        if not PSD_AVAILABLE:
+        if not PSD_AVAILABLE or _PSD_IMAGE is None:
             raise RuntimeError(
                 "Thiếu thư viện 'psd-tools' để đọc file PSD/PSB. "
                 "Hãy chạy bằng .venv của dự án hoặc cài đặt requirements.txt."
             )
-        from psd_tools import PSDImage
 
-        psd = PSDImage.open(path)
+        psd = _PSD_IMAGE.open(path)
         exact_dpi = _extract_psd_dpi_exact(psd)
         dpi = valid_dpi(exact_dpi)
         exif_bytes = _extract_psd_exif(psd)
@@ -407,34 +427,18 @@ def load_image_raw_with_meta(
         return img, icc_bytes, dpi, exif_bytes
 
     if ext in HEIF_EXTS and not HEIF_AVAILABLE:
-        if os.path.exists("/usr/bin/sips"):
-            import tempfile
-
-            with tempfile.TemporaryDirectory() as tmpd:
-                tmp_tiff = Path(tmpd) / f"{path.stem}.tiff"
-                res = subprocess.run(
-                    ["/usr/bin/sips", "-s", "format", "tiff", str(path), "--out", str(tmp_tiff)],
-                    capture_output=True,
-                    text=True,
-                )
-                if res.returncode == 0 and tmp_tiff.exists():
-                    with PilImage.open(tmp_tiff) as opened:
-                        dpi = valid_dpi(opened.info.get("dpi"))
-                        icc_bytes = extract_icc_profile(opened)
-                        img = ImageOps.exif_transpose(opened)
-                        img.load()
-                        return img.copy(), icc_bytes, dpi, None
         raise RuntimeError(
-            "Thiếu thư viện 'pillow-heif' để đọc file HEIC/HEIF (và không tìm thấy macOS sips)."
+            "Thiếu thư viện 'pillow-heif' để đọc file HEIC/HEIF. "
+            "Hãy chạy bằng .venv của dự án hoặc cài đặt: pip install pillow-heif (hoặc pip install -r requirements.txt)."
         )
 
-    with PilImage.open(path) as opened:
+    with _PIL_IMAGE.open(path) as opened:
         try:
             opened.seek(0)
         except Exception:
             pass
         dpi = valid_dpi(opened.info.get("dpi"))
-        icc_bytes = extract_icc_profile(opened)
+        icc_bytes = _COLOR_SRGB.extract_icc_profile(opened)
 
         exif_obj = None
         orientation = 1
@@ -445,7 +449,7 @@ def load_image_raw_with_meta(
         except Exception:
             exif_obj = None
 
-        img = ImageOps.exif_transpose(opened)
+        img = _PIL_IMAGE_OPS.exif_transpose(opened)
         img.load()
         if orientation in (5, 6, 7, 8):
             dpi = (dpi[1], dpi[0])
@@ -458,13 +462,117 @@ def load_image_srgb(path: Path) -> tuple["Image.Image", str | None]:
     Đọc bất kỳ ảnh hỗ trợ nào (kể cả PSD/PSB/HEIC), áp dụng EXIF orientation và
     chuẩn hóa về sRGB (RGB 8-bit) qua `color_srgb.py` (ghép nền trắng cho alpha).
     """
-    lib_dir = Path(__file__).resolve().parent
-    if str(lib_dir) not in sys.path:
-        sys.path.insert(0, str(lib_dir))
-    from color_srgb import WHITE, convert_to_srgb_rgb
-
     img, icc_bytes, _, _ = load_image_raw_with_meta(path)
-    return convert_to_srgb_rgb(img, icc_bytes=icc_bytes, alpha_bg_color=WHITE)
+    return _COLOR_SRGB.convert_to_srgb_rgb(img, icc_bytes=icc_bytes, alpha_bg_color=_COLOR_SRGB.WHITE)
+
+
+def get_staging_root(project_root: Path | None = None) -> Path:
+    """Trả về đường dẫn gốc `<project_root>/.tmp_staging` đã resolve."""
+    root = _PROJECT_ROOT if project_root is None else Path(project_root).resolve()
+    return (root / STAGING_DIR_NAME).resolve()
+
+
+def _latest_mtime(path: Path) -> float:
+    latest = path.stat().st_mtime
+    if path.is_dir():
+        for dirpath, _, filenames in os.walk(path):
+            try:
+                latest = max(latest, Path(dirpath).stat().st_mtime)
+            except OSError:
+                pass
+            for fname in filenames:
+                try:
+                    latest = max(latest, (Path(dirpath) / fname).stat().st_mtime)
+                except OSError:
+                    pass
+    return latest
+
+
+def cleanup_staging_dir(
+    target: Path | str | None = None,
+    project_root: Path | None = None,
+) -> list[str]:
+    """
+    Xoá an toàn thư mục/file nằm BẮT BUỘC bên trong `<project_root>/.tmp_staging`.
+    - Nếu `target` là `None` hoặc trùng `.tmp_staging`: xoá toàn bộ `.tmp_staging`.
+    - Nếu `target` nằm ngoài `.tmp_staging`: ném `ValueError` (chống xoá nhầm).
+    """
+    staging_root = get_staging_root(project_root)
+    if target is None:
+        resolved = staging_root
+    else:
+        raw = Path(target).expanduser()
+        if not raw.is_absolute():
+            root = _PROJECT_ROOT if project_root is None else Path(project_root).resolve()
+            raw = root / raw
+        resolved = raw.resolve()
+
+    if resolved != staging_root and not resolved.is_relative_to(staging_root):
+        raise ValueError(
+            f"Từ chối xoá đường dẫn ngoài '{staging_root}': {resolved}"
+        )
+
+    removed: list[str] = []
+    if resolved.exists():
+        if resolved.is_dir():
+            shutil.rmtree(resolved)
+        else:
+            resolved.unlink()
+        removed.append(str(resolved))
+
+    # Nếu vừa xoá 1 job con và `.tmp_staging` đã rỗng thì dọn luôn thư mục cha rỗng
+    if resolved != staging_root and staging_root.is_dir():
+        try:
+            if not any(staging_root.iterdir()):
+                staging_root.rmdir()
+        except OSError:
+            pass
+
+    return removed
+
+
+def prune_stale_staging(
+    max_age_hours: float = 24.0,
+    exclude: Path | str | None = None,
+    project_root: Path | None = None,
+) -> list[str]:
+    """
+    Tự động dọn các job cũ hơn `max_age_hours` bên trong `<project_root>/.tmp_staging`.
+    Bỏ qua đường dẫn `exclude` (thư mục job hiện tại đang chạy).
+    """
+    if max_age_hours <= 0:
+        return []
+    staging_root = get_staging_root(project_root)
+    if not staging_root.is_dir():
+        return []
+
+    exclude_resolved: Path | None = None
+    if exclude is not None:
+        raw = Path(exclude).expanduser()
+        if not raw.is_absolute():
+            root = _PROJECT_ROOT if project_root is None else Path(project_root).resolve()
+            raw = root / raw
+        exclude_resolved = raw.resolve()
+
+    cutoff = time.time() - max_age_hours * 3600.0
+    removed: list[str] = []
+    for child in sorted(staging_root.iterdir()):
+        child_resolved = child.resolve()
+        if exclude_resolved is not None and (
+            child_resolved == exclude_resolved or exclude_resolved.is_relative_to(child_resolved)
+        ):
+            continue
+        try:
+            if _latest_mtime(child_resolved) < cutoff:
+                if child_resolved.is_dir():
+                    shutil.rmtree(child_resolved)
+                else:
+                    child_resolved.unlink()
+                removed.append(str(child_resolved))
+        except OSError:
+            continue
+
+    return removed
 
 
 def plan_directory_outputs(files: list[Path]) -> list[tuple[Path, str]]:

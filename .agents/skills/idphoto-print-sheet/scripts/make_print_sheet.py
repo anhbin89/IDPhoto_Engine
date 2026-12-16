@@ -86,7 +86,7 @@ SUPPORTED_EXTS = {
     ".bmp",
     ".gif",
 }
-if HAS_HEIF or os.path.exists("/usr/bin/sips"):
+if HAS_HEIF:
     SUPPORTED_EXTS.update({".heic", ".heif"})
 if HAS_PSD:
     SUPPORTED_EXTS.update({".psd", ".psb"})
