@@ -1,12 +1,60 @@
-# Python virtual environment & bytecode
+# Python virtual environments, bytecode & caches
 .venv/
+.venv*/
+venv/
+env/
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
 
-# Temporary staging & OS junk
+# Temporary staging, uploads & test/output images
 .tmp_staging/
+.user_uploaded/
+test_images/
+samples/
+output/
+
+# Secrets, logs & backup files
+.env
+.env.*
+!.env.example
+*.log
+*.tmp
+*.bak
+
+# IDE & editor settings
+.vscode/
+.idea/
+*.code-workspace
+*.swp
+*.swo
+*~
+
+# Local AI/agent config (keep .agents/)
+.claude/
+.cursor/
+.gemini/
+
+# macOS junk
 .DS_Store
+.AppleDouble
+.LSOverride
 ._*
+.Spotlight-V100
+.Trashes
+Icon?
+
+# Windows junk
 Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
 desktop.ini
+$RECYCLE.BIN/
+*.lnk
