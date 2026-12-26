@@ -29,6 +29,7 @@ description: Quy tắc bất biến toàn cục & định tuyến 3 giai đoạn
 ### Tự nhận diện cỡ ảnh & phông (không hỏi lại khi đã nêu)
 - `"visa Mỹ"` / `"5x5"` / `"2x2in"` → `5x5` + phông trắng `#ffffff`
 - `"hộ chiếu vn"` / `"hộ chiếu Việt Nam"` / `"4x6 hộ chiếu"` / `"4x6_hc"` → `4x6_hc` + phông trắng `#ffffff`
+- `"hộ chiếu Canada"` / `"5x7 Canada"` / `"5x7_ca"` / `"50x70"` → `5x7_ca` + phông trắng `#ffffff` *(**KHÔNG** tự chuyển `"5x7"` thuần sang `5x7_ca`)*
 - `"visa Châu Âu"` / `"Schengen"` / `"3.5x4.5"` → `3.5x4.5` + phông trắng `#ffffff`
 - `"2x3"`, `"3x4"`, `"4x6"` *(không kèm chữ hộ chiếu)* → đúng cỡ `2x3`, `3x4`, `4x6` (**KHÔNG** tự chuyển `"4x6"` sang `4x6_hc`).
 - Mọi ảnh thẻ phông trắng (kể cả `4x6` thường & `4x6_hc`) đều dùng nền trắng tinh **`#ffffff`** do **Nano Banana xử lý trực tiếp ở GĐ1**.

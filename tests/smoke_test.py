@@ -242,8 +242,8 @@ def test_stage2(tmp: Path) -> None:
     assert out2.name == "sample_retouch_4x6_hc_2.jpg", f"Expected _2 anti-overwrite, got {out2.name}"
     check_jpeg_spec(out2, (945, 1417), 600)
 
-    # All standard presets & US Visa 240KB cap
-    p_multi = run_cmd([str(CROP), "--mode", "crop", "--input", str(src), "--sizes", "2x3", "3.5x4.5", "5x5", "--variant", "1", "--allow-pad"])
+    # All standard presets, US Visa 240KB cap, CA Passport 5x7_ca & alias, plus plain custom 5x7
+    p_multi = run_cmd([str(CROP), "--mode", "crop", "--input", str(src), "--sizes", "2x3", "3.5x4.5", "5x5", "5x7_ca", "5x7", "--variant", "1", "--allow-pad"])
     multi = json.loads(p_multi.stdout)
     by_lbl = {o["size_label"]: o for o in multi["outputs"]}
     check_jpeg_spec(Path(by_lbl["2x3"]["output"]), (709, 1063), 900)
@@ -251,11 +251,25 @@ def test_stage2(tmp: Path) -> None:
     us_path = Path(by_lbl["5x5"]["output"])
     check_jpeg_spec(us_path, (600, 600), 300)
     assert us_path.stat().st_size <= 240_000, f"5x5 exceeded 240KB: {us_path.stat().st_size}"
+    ca_out = by_lbl["5x7_ca"]
+    ca_path = Path(ca_out["output"])
+    check_jpeg_spec(ca_path, (1181, 1654), 600)
+    assert ca_path.stat().st_size <= 4_000_000, f"5x7_ca exceeded 4MB: {ca_path.stat().st_size}"
+    assert "ca_compliant" in ca_out and "eye_from_bottom_mm" in ca_out
+    plain_5x7 = by_lbl["5x7"]
+    check_jpeg_spec(Path(plain_5x7["output"]), (1181, 1654), 600)
+    assert "ca_compliant" not in plain_5x7, "Plain 5x7 must stay custom RxC, not 5x7_ca"
+
+    # Alias hochieu_ca resolves to 5x7_ca
+    p_ca_prev = run_cmd([str(CROP), "--mode", "preview", "--input", str(src), "--sizes", "hochieu_ca", "--preview-out", str(tmp / "ca_prev.jpg")])
+    ca_prev = json.loads(p_ca_prev.stdout)
+    assert ca_prev["previews"][0]["size_label"] == "5x7_ca"
+    assert (tmp / "ca_prev.jpg").is_file()
 
     # Verify smooth padding helper directly
     padded = image_io.pad_borders_smooth(make_synthetic_portrait(200, 260), pad_left=20, pad_top=30, pad_right=20, pad_bottom=10)
     assert padded.size == (240, 300)
-    print(f"[PASS] Stage 2: YuNet ready (used={prev['detector_used']}), 1x3 preview, cache hit, _2 anti-overwrite, presets & 5x5 <=240KB")
+    print(f"[PASS] Stage 2: YuNet ready (used={prev['detector_used']}), 1x3 preview, cache hit, _2 anti-overwrite, presets, 5x5 <=240KB & 5x7_ca")
 
 
 def test_stage3(tmp: Path) -> None:
@@ -285,7 +299,17 @@ def test_stage3(tmp: Path) -> None:
     created_dirs = [d for d in tmp.iterdir() if d.is_dir() and d.name.startswith("mix_crops_sheet_")]
     assert len(created_dirs) >= 1
     assert all("hybrid" not in d.name for d in created_dirs), f"Expected per-size folders, got {[d.name for d in created_dirs]}"
-    print(f"[PASS] Stage 3: plan JSON, single-mode all-10x15 concise export, hybrid per-size folders ({[d.name for d in created_dirs]})")
+    # 4 copies of 5x7_ca @ 600 DPI -> optimal is 1 sheet of 11x15 (3,200 VND, 0.20 cm margin)
+    photo_ca = tmp / "p_retouch_5x7_ca.jpg"
+    color_srgb.save_jpeg_srgb(Image.new("RGB", (1181, 1654), (245, 245, 250)), photo_ca, dpi=(600, 600), quality=100)
+    p_ca_plan = run_cmd([str(SHEET), str(photo_ca), "--copies", "4", "--mode", "plan", "--json"])
+    ca_plan = json.loads(p_ca_plan.stdout)
+    assert ca_plan["recommended_mode"] in ("all-11x15", "hybrid"), ca_plan["recommended_mode"]
+    assert ca_plan["plans"]["all-11x15"]["total_sheets"] == 1
+    assert ca_plan["plans"]["all-11x15"]["total_cost"] == 3200
+    assert ca_plan["plans"]["all-11x15"]["min_spacing_cm"] == 0.2
+
+    print(f"[PASS] Stage 3: plan JSON, single-mode all-10x15 concise export, hybrid per-size folders ({[d.name for d in created_dirs]}), 4x 5x7_ca -> 11x15")
 
 
 def main() -> None:

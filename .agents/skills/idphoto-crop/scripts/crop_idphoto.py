@@ -79,6 +79,9 @@ PRESET_SIZES: Dict[str, Tuple[float, float, int, float, float, str]] = {
     "3.5x4.5": (3.5, 4.5, 600, 34.5 / 45.0, 3.0 / 45.0, "head_ratio"),
     # US Visa (travel.state.gov + Visafoto): 2x2 in @ 300 DPI (600x600 px), head 1.29 in (64.5%), eyes 1.18 in from bottom (59%)
     "5x5": (5.08, 5.08, 300, 1.29 / 2.0, 0.08, "us_visa_5x5"),
+    # Canada Passport (IRCC + vi.visafoto.com/ca-passport-photo): 50x70 mm @ 600 DPI (1181x1654 px),
+    # head 35.0 mm (valid IRCC 31-36 mm), eyes 39.0 mm from bottom (55.7%), <= 4 MB
+    "5x7_ca": (5.0, 7.0, 600, 35.0 / 70.0, 0.14, "ca_passport_5x7"),
 }
 
 SIZE_ALIASES: Dict[str, str] = {
@@ -96,9 +99,22 @@ SIZE_ALIASES: Dict[str, str] = {
     "us_visa": "5x5",
     "visa_my": "5x5",
     "5x5_us": "5x5",
+    "5x7_ca": "5x7_ca",
+    "5x7ca": "5x7_ca",
+    "50x70": "5x7_ca",
+    "50x70mm": "5x7_ca",
+    "50x70_ca": "5x7_ca",
+    "hochieu_ca": "5x7_ca",
+    "hochieuca": "5x7_ca",
+    "hochieu_canada": "5x7_ca",
+    "canada_passport": "5x7_ca",
+    "ca_passport": "5x7_ca",
+    "passport_ca": "5x7_ca",
+    "passport_canada": "5x7_ca",
 }
 
 US_VISA_MAX_BYTES = 238_000  # Safe margin under DS-160 / DV 240 KB limit (both SI 240kB & IEC 240KiB)
+CA_PASSPORT_MAX_BYTES = 4_000_000  # Safe margin under Visafoto / IRCC 4096 KB limit
 CROP_CACHE_DIR = Path(tempfile.gettempdir()) / "idphoto_engine_crop_cache"
 YUNET_MODEL_PATH = _SCRIPT_DIR.parent / "models" / "face_detection_yunet_2023mar.onnx"
 
@@ -205,7 +221,7 @@ def parse_size_spec(token: str, dpi_override: Optional[int] = None) -> dict:
         m = re.fullmatch(r"(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)", clean)
         if not m:
             raise ValueError(
-                f"Invalid size '{token}'. Use presets (2x3, 3x4, 4x6, 4x6_hc, 3.5x4.5, 5x5) or custom RxC in cm."
+                f"Invalid size '{token}'. Use presets (2x3, 3x4, 4x6, 4x6_hc, 3.5x4.5, 5x5, 5x7_ca) or custom RxC in cm."
             )
         w_cm = float(m.group(1))
         h_cm = float(m.group(2))
@@ -296,6 +312,30 @@ def get_size_variants(spec: dict) -> List[dict]:
                 "name": f"3. +10% {h_plus_mm:.1f}mm ({h_plus_mm/45.0*100:.1f}%)",
                 "head_ratio": h_plus_mm / 45.0,
                 "top_margin": 2.5 / 45.0,
+            },
+        ]
+    if lbl == "5x7_ca":
+        # IRCC + vi.visafoto.com/ca-passport-photo: 50x70 mm @ 600 DPI, eyes 39.0 mm from bottom (55.7%)
+        # Valid IRCC head height: 31.0 - 36.0 mm (44.3% - 51.4%)
+        eye_bot = 39.0 / 70.0
+        return [
+            {
+                "id": 1,
+                "name": "1. Mặc định 35.0mm (50.0%)",
+                "head_ratio": 35.0 / 70.0,
+                "eye_from_bottom": eye_bot,
+            },
+            {
+                "id": 2,
+                "name": "2. Thoáng 32.5mm (46.4%)",
+                "head_ratio": 32.5 / 70.0,
+                "eye_from_bottom": eye_bot,
+            },
+            {
+                "id": 3,
+                "name": "3. Cận 36.0mm (51.4%)",
+                "head_ratio": 36.0 / 70.0,
+                "eye_from_bottom": eye_bot,
             },
         ]
 
@@ -840,6 +880,70 @@ def compute_crop_box_us_visa(
     return left, top, right, bottom, overflow, metrics
 
 
+def compute_crop_box_ca_passport(
+    img_w: int,
+    img_h: int,
+    center_x: float,
+    head_top: float,
+    chin_y: float,
+    eye_y: float,
+    head_ratio: float,
+    eye_from_bottom: float = 39.0 / 70.0,
+) -> Tuple[float, float, float, float, bool, dict]:
+    """
+    Compute exact Canada Passport 50x70 mm (5:7) crop box per IRCC & vi.visafoto.com/ca-passport-photo:
+    - Head height (`chin_y - head_top`) = `head_ratio * crop_h` (default 35.0 mm = 50.0%; IRCC valid 31-36 mm)
+    - Eye height measured FROM BOTTOM = `eye_from_bottom * crop_h` (default 39.0 mm = 55.7%)
+    Enforces >= 4.0 mm headroom above hair crown and keeps eye line within [35.0..42.0 mm] from bottom.
+    """
+    target_ratio = 5.0 / 7.0
+    head_h = max(10.0, (chin_y - head_top) * img_h)
+    crop_h = head_h / head_ratio
+    crop_w = crop_h * target_ratio
+
+    top = eye_y * img_h - (1.0 - eye_from_bottom) * crop_h
+
+    min_headroom = (4.0 / 70.0) * crop_h
+    if head_top * img_h - top < min_headroom:
+        top = head_top * img_h - min_headroom
+
+    # Keep eye height from bottom within [35.0mm (50.0%) .. 42.0mm (60.0%)]
+    min_top_for_eye = eye_y * img_h - (1.0 - 35.0 / 70.0) * crop_h
+    max_top_for_eye = eye_y * img_h - (1.0 - 42.0 / 70.0) * crop_h
+    top = max(min_top_for_eye, min(max_top_for_eye, top))
+
+    bottom = top + crop_h
+    left = center_x * img_w - crop_w / 2.0
+    right = left + crop_w
+
+    overflow = left < -1 or top < -1 or right > img_w + 1 or bottom > img_h + 1
+    actual_head_mm = (head_h / crop_h) * 70.0
+    actual_head_pct = (head_h / crop_h) * 100.0
+    actual_top_margin_ratio = (head_top * img_h - top) / crop_h
+    actual_eye_from_top_ratio = (eye_y * img_h - top) / crop_h
+    actual_chin_from_top_ratio = (chin_y * img_h - top) / crop_h
+    actual_eye_from_bottom_ratio = 1.0 - actual_eye_from_top_ratio
+    actual_eye_from_bottom_mm = actual_eye_from_bottom_ratio * 70.0
+    actual_top_margin_mm = actual_top_margin_ratio * 70.0
+
+    ca_compliant = (31.0 <= actual_head_mm <= 36.5) and (actual_top_margin_mm >= 3.0)
+
+    metrics = {
+        "head_height_mm": round(actual_head_mm, 1),
+        "head_height_pct": round(actual_head_pct, 1),
+        "eye_from_bottom_mm": round(actual_eye_from_bottom_mm, 1),
+        "eye_from_bottom_pct": round(actual_eye_from_bottom_ratio * 100.0, 1),
+        "top_margin_mm": round(actual_top_margin_mm, 1),
+        "target_head_mm": round(actual_head_mm, 1),
+        "target_top_margin_mm": round(actual_top_margin_mm, 1),
+        "top_hair_ratio": round(actual_top_margin_ratio, 4),
+        "eye_top_ratio": round(actual_eye_from_top_ratio, 4),
+        "chin_top_ratio": round(actual_chin_from_top_ratio, 4),
+        "ca_compliant": ca_compliant,
+    }
+    return left, top, right, bottom, overflow, metrics
+
+
 def compute_crop_box_standard(
     img_w: int,
     img_h: int,
@@ -1073,6 +1177,19 @@ def render_single_variant(
             head_ratio=h_ratio,
             eye_from_bottom=eye_bot,
         )
+    elif spec["framing_mode"] == "ca_passport_5x7" and explicit_box is None:
+        h_ratio = head_ratio_override if head_ratio_override is not None else variant["head_ratio"]
+        eye_bot = variant.get("eye_from_bottom", 39.0 / 70.0)
+        left, top, right, bottom, overflow, metrics = compute_crop_box_ca_passport(
+            img_w=img_w,
+            img_h=img_h,
+            center_x=landmarks.center_x,
+            head_top=landmarks.head_top,
+            chin_y=landmarks.chin_y,
+            eye_y=landmarks.eye_y,
+            head_ratio=h_ratio,
+            eye_from_bottom=eye_bot,
+        )
     else:
         h_ratio = head_ratio_override if head_ratio_override is not None else variant["head_ratio"]
         t_margin = top_margin_override if top_margin_override is not None else variant["top_margin"]
@@ -1110,6 +1227,21 @@ def render_single_variant(
         metrics["top_hair_ratio"] = metrics["actual_top_hair_ratio"]
         metrics["eye_top_ratio"] = metrics["actual_eye_top_ratio"]
         metrics["chin_top_ratio"] = metrics["actual_chin_top_ratio"]
+    elif spec["framing_mode"] == "ca_passport_5x7":
+        metrics["top_hair_ratio"] = metrics["actual_top_hair_ratio"]
+        metrics["eye_top_ratio"] = metrics["actual_eye_top_ratio"]
+        metrics["chin_top_ratio"] = metrics["actual_chin_top_ratio"]
+        head_mm = (metrics["actual_chin_top_ratio"] - metrics["actual_top_hair_ratio"]) * 70.0
+        eye_bot_mm = (1.0 - metrics["actual_eye_top_ratio"]) * 70.0
+        top_mm = metrics["actual_top_hair_ratio"] * 70.0
+        metrics["head_height_mm"] = round(head_mm, 1)
+        metrics["head_height_pct"] = round((head_mm / 70.0) * 100.0, 1)
+        metrics["eye_from_bottom_mm"] = round(eye_bot_mm, 1)
+        metrics["eye_from_bottom_pct"] = round((eye_bot_mm / 70.0) * 100.0, 1)
+        metrics["top_margin_mm"] = round(top_mm, 1)
+        metrics["target_head_mm"] = round(head_mm, 1)
+        metrics["target_top_margin_mm"] = round(top_mm, 1)
+        metrics["ca_compliant"] = (31.0 <= head_mm <= 36.5) and (top_mm >= 3.0)
     elif spec["framing_mode"] == "vn_passport_2d":
         eye_top_mm = round(metrics["actual_eye_top_ratio"] * 60.0, 1)
         metrics["eye_top_mm"] = eye_top_mm
@@ -1180,12 +1312,17 @@ def build_1x3_preview_strip(
             )
             c_jpg = CROP_CACHE_DIR / f"{ckey}.jpg"
             c_meta = CROP_CACHE_DIR / f"{ckey}.json"
+            max_cap_bytes = (
+                US_VISA_MAX_BYTES
+                if spec["framing_mode"] == "us_visa_5x5"
+                else (CA_PASSPORT_MAX_BYTES if spec["framing_mode"] == "ca_passport_5x7" else None)
+            )
             used_q, fsize_bytes, cap_applied = save_jpeg_with_optional_us_cap(
                 full_img,
                 c_jpg,
                 dpi=(spec["dpi"], spec["dpi"]),
                 explicit_quality=None,
-                enforce_us_240kb_cap=(spec["framing_mode"] == "us_visa_5x5"),
+                max_bytes=max_cap_bytes,
             )
             cached_entry = {
                 "source": str(precache_ctx["img_path"]),
@@ -1197,7 +1334,8 @@ def build_1x3_preview_strip(
                 "icc_profile": "sRGB",
                 "format": "JPEG (Baseline, 4:4:4)",
                 "quality": used_q,
-                "ds160_240kb_cap_applied": cap_applied,
+                "size_cap_applied": cap_applied,
+                "ds160_240kb_cap_applied": bool(cap_applied and spec["framing_mode"] == "us_visa_5x5"),
                 "face_detected": landmarks.face_detected,
                 "eyes_detected": landmarks.eyes_detected,
                 "detector_used": landmarks.detector_used,
@@ -1265,6 +1403,24 @@ def build_1x3_preview_strip(
                 y_tag = max(4, y_eye_a - 24)
                 draw_g.rectangle([(6, y_tag - 2), (168, y_tag + 20)], fill=(255, 255, 255))
                 draw_g.text((10, y_tag), tag_txt, fill=(0, 130, 55), font=font_sub)
+            elif spec["framing_mode"] == "ca_passport_5x7":
+                # IRCC / Visafoto green lines (top hair, eye 39mm from bottom, chin) + cyan target eye band (35-42mm)
+                y_eye_hi = round((1.0 - 42.0 / 70.0) * tile_h)
+                y_eye_lo = round((1.0 - 35.0 / 70.0) * tile_h)
+                draw_dashed_hline(draw_g, y_eye_hi, tile_w, (0, 155, 215), dash=8, gap=6, line_w=1)
+                draw_dashed_hline(draw_g, y_eye_lo, tile_w, (0, 155, 215), dash=8, gap=6, line_w=1)
+
+                y_top_h = round(metrics["actual_top_hair_ratio"] * tile_h)
+                y_eye_a = round(metrics["actual_eye_top_ratio"] * tile_h)
+                y_chin_a = round(metrics["actual_chin_top_ratio"] * tile_h)
+                draw_g.line([(0, y_top_h), (tile_w, y_top_h)], fill=(0, 165, 70), width=2)
+                draw_g.line([(0, y_eye_a), (tile_w, y_eye_a)], fill=(0, 165, 70), width=2)
+                draw_g.line([(0, y_chin_a), (tile_w, y_chin_a)], fill=(0, 165, 70), width=2)
+
+                tag_txt = f"Mắt đáy {metrics['eye_from_bottom_mm']:.1f}mm"
+                y_tag = max(4, y_eye_a - 24)
+                draw_g.rectangle([(6, y_tag - 2), (176, y_tag + 20)], fill=(255, 255, 255))
+                draw_g.text((10, y_tag), tag_txt, fill=(0, 130, 55), font=font_sub)
 
         canvas_tile = Image.new("RGB", (tile_w, tile_h + banner_h), (34, 38, 46))
         canvas_tile.paste(tile_img, (0, banner_h))
@@ -1280,6 +1436,11 @@ def build_1x3_preview_strip(
             sub_txt = (
                 f"Đầu: {metrics['head_height_in']:.2f}in ({metrics['head_height_pct']}%) | "
                 f"Mắt đáy: {metrics['eye_from_bottom_in']:.2f}in"
+            )
+        elif spec["framing_mode"] == "ca_passport_5x7":
+            sub_txt = (
+                f"Đầu: {metrics['head_height_mm']:.1f}mm ({metrics['head_height_pct']:.1f}%) | "
+                f"Mắt đáy: {metrics['eye_from_bottom_mm']:.1f}mm"
             )
         else:
             sub_txt = f"Đầu: {metrics['target_head_mm']}mm | Lề trên: {metrics['target_top_margin_mm']}mm"
@@ -1355,6 +1516,11 @@ def save_verify_grid(
         draw.text((32, max(2, y_top - 16)), f"TOP HAIR {top_mm:.1f}mm", fill=(0, 140, 0))
         draw.line([(0, y_chin), (w, y_chin)], fill=(0, 180, 0), width=3)
         draw.text((32, min(h - 18, y_chin + 4)), f"CHIN {chin_mm:.1f}mm (head {head_mm:.1f}mm)", fill=(0, 140, 0))
+        if spec["framing_mode"] == "ca_passport_5x7" and "actual_eye_top_ratio" in metrics:
+            y_eye = round(metrics["actual_eye_top_ratio"] * h)
+            eye_bot_mm = metrics.get("eye_from_bottom_mm", 39.0)
+            draw_dashed_hline(draw, y_eye, w, (0, 140, 220), line_w=3)
+            draw.text((32, max(2, y_eye - 16)), f"EYE {eye_bot_mm:.1f}mm FROM BOTTOM", fill=(0, 110, 190))
 
     save_jpeg_srgb(overlay, grid_out_path, dpi=(spec["dpi"], spec["dpi"]), quality=92)
 
@@ -1364,14 +1530,15 @@ def save_jpeg_with_optional_us_cap(
     out_path: Path,
     dpi: Tuple[int, int],
     explicit_quality: Optional[int],
-    enforce_us_240kb_cap: bool,
+    enforce_us_240kb_cap: bool = False,
+    max_bytes: Optional[int] = None,
 ) -> Tuple[int, int, bool]:
     """
     Save Baseline JPEG (subsampling=0, progressive=False, sRGB ICC).
     - Default quality=100 for all sizes.
-    - For US Visa 5x5 (when user did not override --quality): keeps quality=100 whenever
-      file size <= 238 KB (safe under DS-160 240 KB limit); only gently steps down quality
-      in memory (preserving Baseline JPEG + 4:4:4 subsampling + sRGB ICC) and writes disk ONCE.
+    - When `max_bytes` (or legacy `enforce_us_240kb_cap`) is set and user did not override --quality:
+      keeps quality=100 whenever file size <= limit; only gently steps down quality in memory
+      (preserving Baseline JPEG + 4:4:4 subsampling + sRGB ICC) and writes disk ONCE.
     Returns `(used_quality, file_size_bytes, cap_applied)`.
     """
     from color_srgb import SRGB_ICC_BYTES
@@ -1382,6 +1549,8 @@ def save_jpeg_with_optional_us_cap(
     if explicit_quality is not None:
         save_jpeg_srgb(img, out_path, dpi=dpi, quality=explicit_quality)
         return explicit_quality, out_path.stat().st_size, False
+
+    limit_bytes = max_bytes if max_bytes is not None else (US_VISA_MAX_BYTES if enforce_us_240kb_cap else None)
 
     def encode_bytes(q: int, subsampling: int = 0) -> bytes:
         buf = io.BytesIO()
@@ -1397,7 +1566,7 @@ def save_jpeg_with_optional_us_cap(
         return buf.getvalue()
 
     data_100 = encode_bytes(100, subsampling=0)
-    if not enforce_us_240kb_cap or len(data_100) <= US_VISA_MAX_BYTES:
+    if limit_bytes is None or len(data_100) <= limit_bytes:
         out_path.write_bytes(data_100)
         return 100, len(data_100), False
 
@@ -1407,15 +1576,15 @@ def save_jpeg_with_optional_us_cap(
     for q in (99, 98, 97, 96, 95, 94, 92, 90, 88, 85, 82, 78, 74):
         cand = encode_bytes(q, subsampling=0)
         best_q, best_data = q, cand
-        if len(cand) <= US_VISA_MAX_BYTES:
+        if len(cand) <= limit_bytes:
             out_path.write_bytes(cand)
             return q, len(cand), True
 
-    # Extreme worst-case high-entropy fallback: try 4:2:0 subsampling (2) to strictly honor <=240KB
+    # Extreme worst-case high-entropy fallback: try 4:2:0 subsampling (2) to strictly honor size cap
     for q in (92, 88, 84, 80, 75):
         cand = encode_bytes(q, subsampling=2)
         best_q, best_data = q, cand
-        if len(cand) <= US_VISA_MAX_BYTES:
+        if len(cand) <= limit_bytes:
             out_path.write_bytes(cand)
             return q, len(cand), True
 
@@ -1470,7 +1639,7 @@ def main() -> None:
         "--sizes",
         nargs="+",
         required=True,
-        help="One or more sizes: 2x3, 3x4, 4x6, 4x6_hc (VN Passport), 3.5x4.5, 5x5, or custom RxC.",
+        help="One or more sizes: 2x3, 3x4, 4x6, 4x6_hc (VN Passport), 3.5x4.5, 5x5, 5x7_ca (CA Passport), or custom RxC.",
     )
     parser.add_argument(
         "--mode",
@@ -1559,6 +1728,7 @@ def main() -> None:
     images = collect_images_recursive(input_path)
     has_vn_passport = any(s["framing_mode"] == "vn_passport_2d" for s in size_specs)
     has_us_visa = any(s["framing_mode"] == "us_visa_5x5" for s in size_specs)
+    has_ca_passport = any(s["framing_mode"] == "ca_passport_5x7" for s in size_specs)
 
     def prepare_image_and_landmarks(img_path: Path) -> Tuple[Image.Image, PortraitLandmarks, float, List[str], dict]:
         img, warn = load_image_srgb(img_path)
@@ -1619,6 +1789,14 @@ def main() -> None:
             )
             file_warnings.append(w_us)
             print(f"[CẢNH BÁO] {img_path.name}: {w_us}", file=sys.stderr)
+
+        if has_ca_passport and not lm.backdrop_is_white:
+            w_ca = (
+                f"Phông nền ảnh gốc là RGB {list(lm.backdrop_rgb)} (không phải nền trắng #ffffff). "
+                "Hộ chiếu Canada 5x7 yêu cầu phông nền trắng tinh #ffffff và ưu tiên áo tối màu/trung tính."
+            )
+            file_warnings.append(w_ca)
+            print(f"[CẢNH BÁO] {img_path.name}: {w_ca}", file=sys.stderr)
 
         return img_straight, lm, applied_rot, file_warnings, bg_meta
 
@@ -1742,7 +1920,9 @@ def main() -> None:
                 entry = json.loads(c_meta.read_text(encoding="utf-8"))
                 entry["output"] = str(out_path)
                 for w_msg in entry.get("warnings", []):
-                    all_warnings.append(f"{single_img.name}: {w_msg}")
+                    formatted = f"{single_img.name}: {w_msg}"
+                    if formatted not in all_warnings:
+                        all_warnings.append(formatted)
                 results.append(entry)
 
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
@@ -1783,12 +1963,17 @@ def main() -> None:
             )
 
             out_path = output_maps[spec["label"]][img_path]
+            max_cap_bytes = (
+                US_VISA_MAX_BYTES
+                if spec["framing_mode"] == "us_visa_5x5"
+                else (CA_PASSPORT_MAX_BYTES if spec["framing_mode"] == "ca_passport_5x7" else None)
+            )
             used_q, fsize_bytes, cap_applied = save_jpeg_with_optional_us_cap(
                 resized,
                 out_path,
                 dpi=(spec["dpi"], spec["dpi"]),
                 explicit_quality=args.quality,
-                enforce_us_240kb_cap=(spec["framing_mode"] == "us_visa_5x5"),
+                max_bytes=max_cap_bytes,
             )
 
             grid_saved: Optional[str] = None
@@ -1815,7 +2000,8 @@ def main() -> None:
                 "icc_profile": "sRGB",
                 "format": "JPEG (Baseline, 4:4:4)",
                 "quality": used_q,
-                "ds160_240kb_cap_applied": cap_applied,
+                "size_cap_applied": cap_applied,
+                "ds160_240kb_cap_applied": bool(cap_applied and spec["framing_mode"] == "us_visa_5x5"),
                 "face_detected": lm.face_detected,
                 "eyes_detected": lm.eyes_detected,
                 "detector_used": lm.detector_used,

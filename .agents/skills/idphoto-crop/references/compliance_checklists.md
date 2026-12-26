@@ -34,3 +34,19 @@ Dùng để đối chiếu cảnh báo hồ sơ khi xuất ảnh thẻ quốc t�
   - Phông trắng tinh `#ffffff` đều màu, không bóng đổ.
   - Kính: không phản chiếu/lóa tròng, không tròng màu, gọng không che mắt/lông mày *(khuyên bỏ kính)*.
   - Miệng khép kín tự nhiên (không cười hở răng), không nheo mắt, nhìn thẳng, tóc mái không che mắt/lông mày, không tai nghe/mũ, ảnh gốc đủ nét.
+
+## 4. Hộ chiếu Canada (`5x7_ca` — `50 × 70 mm @ 600 DPI`, `1181 × 1654 px`)
+- **Tham chiếu**: `vi.visafoto.com/ca-passport-photo` & quy định chính thức **IRCC** (bản giấy in `50 × 70 mm`).
+- **3 mức preview** *(neo mắt cách mép dưới `39.0 mm` / `55.7%`, dải chuẩn đầu IRCC **`31.0 – 36.0 mm`**)*:
+  1. `1. Mặc định 35.0mm (50.0%)`: sát thông số mặc định Visafoto.
+  2. `2. Thoáng 32.5mm (46.4%)`: thoáng hơn nhẹ cho tóc dày/tóc bồng.
+  3. `3. Cận 36.0mm (51.4%)`: sát trần IRCC `36 mm`.
+- **Dung lượng**: **`≤ 4 MB`** (`crop_idphoto.py` tự giữ `quality=100` khi `≤ 4.0 MB`, chỉ hạ nhẹ khi vượt).
+- **Compliance Check (vẫn xuất file bình thường, nhắc cảnh báo nếu vi phạm)**:
+  - Phông nền trắng tinh **`#ffffff`** đều màu (hoặc sáng đều), không bóng đổ sau đầu/trên mặt.
+  - **Trang phục**: ưu tiên **áo tối màu / trung tính** (tránh áo trắng hoặc quá sáng tệp vào phông nền `#ffffff`).
+  - Biểu cảm trung tính, **miệng khép kín**, nhìn thẳng; hai mắt mở rõ.
+  - **Kính**: chỉ cho phép kính không màu *nếu hoàn toàn không chói lóa và gọng không che mắt* *(khuyên bỏ kính)*.
+  - **Bản nộp giấy**: cần **2 tấm giống hệt nhau** in giấy ảnh chuyên nghiệp; mặt sau 1 tấm phải ghi tên tiệm chụp, địa chỉ đầy đủ, ngày chụp *(và chữ ký người bảo lãnh nếu hồ sơ yêu cầu)*.
+  - *(Lưu ý: gia hạn Hộ chiếu Canada **Online IRCC** dùng chuẩn riêng tỷ lệ `3:2` từ ảnh chụp trực tiếp.)*
+- **GĐ3 (Print Sheet)**: giữ lề/khe cắt chuẩn — 4 tấm `5×7 cm` tự tối ưu lên khổ **`11×15 cm`** (`3.200đ`, đủ lề `0.20 cm`).

@@ -21,7 +21,7 @@ Gọi **1 lần `ask_question`** cho các mục **chưa nêu hoặc chưa ngầm
    - `Phông xanh (#04a5d3)`
    - `Giữ nguyên nền gốc (chỉ làm sạch/đều ánh sáng)`
    - *(Mã hex `#RRGGBB` tuỳ chọn qua `Other`)*
-2. **Trang phục**:
+2. **Trang phục** *(riêng `5x7_ca` Hộ chiếu Canada: nhắc ưu tiên áo tối màu/trung tính, tránh áo trắng tệp nền `#ffffff` theo IRCC)*:
    - `Áo sơ mi trắng` *(Recommended nếu áo thường ngày)*
    - `Giữ nguyên áo gốc`
    - `Áo khác tuỳ chọn (nhập mô tả ở Other)`
@@ -83,5 +83,5 @@ Với mỗi ảnh trong `manifest.json` (folder nhiều ảnh: chạy lô 2–3 
 - **Express One-Shot** → sang thẳng **GĐ2 (`idphoto-crop --mode crop --variant 1`)** (và GĐ3 nếu có yêu cầu).
 - **Chế độ Mặc định** → xuất Markdown `![Kết quả Retouch](<artifact_dir>/retouch_preview_v<N>.jpg)` + link `[<ten_file>](file:///...)` + kích thước từ JSON **ngay phía trên** `ask_question` trong cùng lượt:
   - **Đã nêu sẵn cỡ crop**: `Duyệt bản hiện tại (*_retouch[_N].jpg) → sang Crop <size> (Recommended)` · *(nếu `N >= 2`, liệt kê bản trước)* · `Dừng tại đây (chỉ giữ ảnh Retouch)` · *(gõ ghi chú vào `Other` để tạo bản `_<N+1>.jpg`)*.
-  - **Chưa nêu cỡ crop** (`is_multi_select: true`): `Duyệt → Crop 3x4 (Recommended)` · `4x6` · `4x6_hc (Hộ chiếu VN)` · `2x3` · `3.5x4.5 (Visa EU)` · `5x5 (Visa Mỹ)` · `Dừng tại đây`.
+  - **Chưa nêu cỡ crop** (`is_multi_select: true`): `Duyệt → Crop 3x4 (Recommended)` · `4x6` · `4x6_hc (Hộ chiếu VN)` · `2x3` · `3.5x4.5 (Visa EU)` · `5x5 (Visa Mỹ)` · `5x7_ca (Hộ chiếu Canada 5×7 cm)` · `Dừng tại đây`.
   - Truyền đúng bản retouch được duyệt sang GĐ2.

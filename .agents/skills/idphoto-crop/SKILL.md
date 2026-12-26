@@ -23,13 +23,14 @@ Xử lý **GĐ2** cục bộ bằng [crop_idphoto.py](./scripts/crop_idphoto.py)
 | **`4x6_hc`** | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` | **`1. 75% (Mặc định)` · `2. 70%` · `3. 65%`** | Hộ chiếu VN — mắt `2:3` |
 | **`3.5x4.5`** | `3.5 × 4.5 cm` | 600 | `827 × 1063 px` | `1. Mặc định 34.5mm` · `2. 32.0mm` · `3. 36.0mm` | Visa Châu Âu / Schengen |
 | **`5x5`** | `5.08 × 5.08 cm` | **300** | `600 × 600 px` | `1. 1.29in (64.5%)` · `2. 1.16in` · `3. 1.37in` | Visa Mỹ (`2×2 in`), `≤ 240 KB` |
-| Custom `RxC` | `R × C cm` | 600 | `round(R/2.54*600) × round(C/2.54*600)` | `1. Mặc định (56%)` · `2. -10%` · `3. +10%` | VD `3.3x4.8`, `4x5` |
+| **`5x7_ca`** | `5.0 × 7.0 cm` | 600 | `1181 × 1654 px` | `1. 35.0mm (50%)` · `2. 32.5mm` · `3. 36.0mm` | Hộ chiếu Canada — mắt đáy `39mm`, `≤ 4 MB` |
+| Custom `RxC` | `R × C cm` | 600 | `round(R/2.54*600) × round(C/2.54*600)` | `1. Mặc định (56%)` · `2. -10%` · `3. +10%` | VD `3.3x4.8`, `5x7` |
 
-Đọc [compliance_checklists.md](./references/compliance_checklists.md) khi xử lý `4x6_hc`, `5x5` hoặc `3.5x4.5` để nhắc đúng cảnh báo hồ sơ.
+Đọc [compliance_checklists.md](./references/compliance_checklists.md) khi xử lý `4x6_hc`, `5x5`, `3.5x4.5` hoặc `5x7_ca` để nhắc đúng cảnh báo hồ sơ.
 
 ## Step 1: Confirm Target Size(s) (Skip If Already Specified)
 
-Chỉ gọi `ask_question` (`is_multi_select: true`) khi chưa biết cỡ ảnh: `3x4` · `4x6` · `4x6_hc` · `2x3` · `3.5x4.5` · `5x5` · `Dừng tại đây` *(hoặc nhập `RxC` qua `Other`)*.
+Chỉ gọi `ask_question` (`is_multi_select: true`) khi chưa biết cỡ ảnh: `3x4` · `4x6` · `4x6_hc` · `2x3` · `3.5x4.5` · `5x5` · `5x7_ca` · `Dừng tại đây` *(hoặc nhập `RxC` qua `Other`)*.
 
 ## Step 2: Fast Local 1×3 Preview
 
@@ -42,6 +43,7 @@ Chỉ gọi `ask_question` (`is_multi_select: true`) khi chưa biết cỡ ảnh
 - **Không** gọi `read_file` mở preview trừ khi `face_detected: false` hoặc `warnings` khác rỗng.
 - Xuất Markdown `![Preview 3 khung crop](<artifact_dir>/crop_preview_<size>.jpg)` + link `[Mở ảnh lớn](file://...)` (+ cảnh báo hồ sơ nếu có) ngay phía trên `ask_question`:
   - **`4x6_hc`**: `1. 75% (Mặc định) (Recommended)` · `2. 70%` · `3. 65%` · `Chỉnh lại khung thủ công (Other)`.
+  - **`5x7_ca`**: `1. Mặc định 35.0mm (50% — chuẩn Visafoto/IRCC) (Recommended)` · `2. Thoáng 32.5mm (cho tóc dày)` · `3. Cận 36.0mm (sát trần IRCC)` · `Chỉnh lại khung thủ công (Other)`.
   - **Cỡ khác**: `1. Mặc định (Chuẩn) (Recommended)` · `2. -10%` · `3. +10%` · `Chỉnh lại khung thủ công (Other)`.
 
 ## Step 3: Fast Local Crop Export
