@@ -85,11 +85,12 @@ def _build_output_map(input_root: Path, images: list[Path]) -> dict[Path, Path]:
 def try_inspect_fast_bypass_jpeg(
     img_path: Path,
     file_size: int,
+    max_edge: int = DEFAULT_AI_MAX_EDGE,
 ) -> tuple[bool, tuple[int, int], tuple[int, int], str]:
     """
-    Header-only check (no pixel decode!) to see if a <= 2MB JPEG can be copied straight to staging:
-    - Must be <= 2 MB, `.jpg/.jpeg/.jfif`, mode == 'RGB', EXIF orientation == 1
-    - ICC is either already standard sRGB OR missing/untagged (since file <= 2 MB).
+    Header-only check (no pixel decode!) to see if a <= 2MB, <= max_edge JPEG can be copied straight to staging:
+    - Must be <= 2 MB, long edge <= max_edge, `.jpg/.jpeg/.jfif`, mode == 'RGB', EXIF orientation == 1
+    - ICC is either already standard sRGB OR missing/untagged.
     Returns `(can_bypass, (w, h), dpi, profile_desc)`.
     """
     if file_size > TWO_MB_BYTES or img_path.suffix.lower() not in JPEG_FAST_EXTS:
@@ -97,6 +98,9 @@ def try_inspect_fast_bypass_jpeg(
     try:
         with Image.open(img_path) as opened:
             if opened.format != "JPEG" or opened.mode != "RGB":
+                return False, (0, 0), (300, 300), ""
+            w, h = opened.size
+            if max_edge > 0 and max(w, h) > max_edge:
                 return False, (0, 0), (300, 300), ""
             orientation = 1
             try:
@@ -110,9 +114,8 @@ def try_inspect_fast_bypass_jpeg(
 
             icc_bytes = extract_icc_profile(opened)
             dpi = valid_dpi(opened.info.get("dpi"))
-            w, h = opened.size
             if icc_bytes is None:
-                return True, (w, h), dpi, "Untagged <=2MB (fast-bypass as sRGB)"
+                return True, (w, h), dpi, "Untagged <=2MB & <=max-edge (fast-bypass as sRGB)"
             if is_standard_srgb_icc(icc_bytes):
                 return True, (w, h), dpi, describe_icc_profile(icc_bytes)
     except Exception:
@@ -160,7 +163,9 @@ def main() -> None:
         staged_path = staged_dir / staged_name
         target_output = target_map[img_path]
 
-        can_bypass, orig_size, dpi, prof_desc = try_inspect_fast_bypass_jpeg(img_path, file_size)
+        can_bypass, orig_size, dpi, prof_desc = try_inspect_fast_bypass_jpeg(
+            img_path, file_size, max_edge=args.max_edge
+        )
         if can_bypass:
             shutil.copy2(img_path, staged_path)
             orig_w, orig_h = orig_size
@@ -191,7 +196,7 @@ def main() -> None:
         # Normalize bit depth first; for CMYK/LAB/RGBA/LA convert to sRGB RGB BEFORE resizing
         # to avoid premultiplication fringes or unsupported-mode resize errors.
         working_img = normalize_bit_depth(raw_img)
-        need_resize = file_size > TWO_MB_BYTES and args.max_edge > 0 and max(orig_w, orig_h) > args.max_edge
+        need_resize = args.max_edge > 0 and max(orig_w, orig_h) > args.max_edge
         warn: str | None = None
         resized_for_ai = False
 
@@ -218,9 +223,9 @@ def main() -> None:
             print(f"[CẢNH BÁO] {msg}", file=sys.stderr)
 
         staged_w, staged_h = srgb_img.size
-        # Use quality=95 when resized from >2MB so staged working file stays compact (<1.2MB) for fast AI upload
-        stage_q = 95 if file_size > TWO_MB_BYTES else 100
-        save_jpeg_srgb(srgb_img, staged_path, dpi=dpi, quality=stage_q)
+        # Temporary staging JPEG for AI upload only: compact quality=92, 4:2:0 (subsampling=2).
+        # Final Stage 1/2/3 outputs stay strictly quality=100, 4:4:4 (subsampling=0).
+        save_jpeg_srgb(srgb_img, staged_path, dpi=dpi, quality=92, subsampling=2)
 
         entry = {
             "index": idx,

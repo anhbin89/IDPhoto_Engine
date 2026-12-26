@@ -1255,6 +1255,16 @@ def render_single_variant(
         )
 
     target_out_size = output_size_override if output_size_override is not None else (spec["width_px"], spec["height_px"])
+    upscale_factor = round(
+        max(
+            spec["width_px"] / max(1, cropped.size[0]),
+            spec["height_px"] / max(1, cropped.size[1]),
+        ),
+        2,
+    )
+    metrics["raw_crop_px"] = [cropped.size[0], cropped.size[1]]
+    metrics["upscale_factor"] = upscale_factor
+    metrics["upscale_warning"] = upscale_factor > 1.5
     resized = cropped.resize(target_out_size, Image.Resampling.LANCZOS)
     return resized, (overflow and not was_padded) or bot_warn, was_padded, metrics
 
@@ -1350,7 +1360,13 @@ def build_1x3_preview_strip(
             if spec["framing_mode"] == "vn_passport_2d":
                 cached_entry["vn_passport_backdrop"] = precache_ctx["vn_meta"]
             if precache_ctx["f_warns"]:
-                cached_entry["warnings"] = precache_ctx["f_warns"]
+                cached_entry["warnings"] = list(precache_ctx["f_warns"])
+            if metrics.get("upscale_warning"):
+                u_msg = (
+                    f"Ảnh nguồn độ phân giải thấp cho cỡ {spec['label']} "
+                    f"(phóng to {metrics['upscale_factor']}x) — nên dùng ảnh gốc sắc nét hơn hoặc chụp gần hơn."
+                )
+                cached_entry.setdefault("warnings", []).append(u_msg)
             c_meta.write_text(json.dumps(cached_entry, ensure_ascii=False), encoding="utf-8")
 
             tile_img = full_img.resize((tile_w, tile_h), Image.Resampling.BILINEAR)
@@ -1737,6 +1753,13 @@ def main() -> None:
             file_warnings.append(warn)
             print(f"[CẢNH BÁO] {img_path.name}: {warn}", file=sys.stderr)
 
+        # Cap huge direct camera originals (>4000px) before rotation to avoid wasting RAM/CPU on 45-60MP
+        if max(img.size) > 4000:
+            scale = 4000.0 / float(max(img.size))
+            nw = max(1, round(img.size[0] * scale))
+            nh = max(1, round(img.size[1] * scale))
+            img = img.resize((nw, nh), Image.Resampling.LANCZOS)
+
         lm = detect_portrait_landmarks(img)
 
         # Apply any explicit user overrides on top of local auto-detected landmarks
@@ -2016,8 +2039,17 @@ def main() -> None:
                 entry["vn_passport_backdrop"] = vn_meta
             if grid_saved:
                 entry["verify_grid"] = grid_saved
-            if f_warns:
-                entry["warnings"] = f_warns
+            item_warnings = list(f_warns)
+            if metrics.get("upscale_warning"):
+                u_msg = (
+                    f"Ảnh nguồn độ phân giải thấp cho cỡ {spec['label']} "
+                    f"(phóng to {metrics['upscale_factor']}x) — nên dùng ảnh gốc sắc nét hơn hoặc chụp gần hơn."
+                )
+                item_warnings.append(u_msg)
+                all_warnings.append(f"{img_path.name}: {u_msg}")
+                print(f"[CẢNH BÁO] {img_path.name}: {u_msg}", file=sys.stderr)
+            if item_warnings:
+                entry["warnings"] = item_warnings
             results.append(entry)
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)

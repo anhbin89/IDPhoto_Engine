@@ -2687,23 +2687,18 @@ def render_and_save_plan(
 ) -> tuple[dict[str, list[Path]], list[str]]:
     saved_by_size: dict[str, list[Path]] = {k: [] for k in PAPER_KEYS}
     warnings: list[str] = []
-    img_cache: dict[Path, Image.Image] = {}
+    warned_paths: set[Path] = set()
     tile_cache: dict[tuple[Path, bool, int, int], Image.Image] = {}
     is_single_file_single_sheet = input_path.is_file() and plan.total_sheets == 1
-
-    def get_srgb_img(path: Path) -> Image.Image:
-        if path not in img_cache:
-            im, warn = load_image_srgb(path)
-            if warn:
-                warnings.append(f"{path.name}: {warn}")
-            img_cache[path] = im
-        return img_cache[path]
 
     def get_placed_tile(path: Path, rotated: bool, w: int, h: int) -> Image.Image:
         key = (path, rotated, w, h)
         tile = tile_cache.get(key)
         if tile is None:
-            src = get_srgb_img(path)
+            src, warn = load_image_srgb(path)
+            if warn and path not in warned_paths:
+                warnings.append(f"{path.name}: {warn}")
+                warned_paths.add(path)
             work = src.rotate(-90, expand=True) if rotated else src
             if work.size != (w, h):
                 work = work.resize((w, h), Image.Resampling.LANCZOS)

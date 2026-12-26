@@ -161,10 +161,13 @@ def test_stage1(tmp: Path) -> None:
     assert "#04a5d3" in cust["prompt"]
     assert "test note" in cust["prompt"]
 
-    # prep_srgb.py: fast-bypass + >2MB RGBA resize order + same-stem collision
+    # prep_srgb.py: fast-bypass + <2MB high-res JPEG resize + >2MB RGBA resize order + same-stem collision
     folder = tmp / "s1_batch"
     folder.mkdir()
     color_srgb.save_jpeg_srgb(make_synthetic_portrait(800, 1000), folder / "IMG_01.jpg", dpi=(300, 300), quality=90)
+    big_light_jpg = folder / "LIGHT_HI_RES.jpg"
+    color_srgb.save_jpeg_srgb(make_synthetic_portrait(2400, 3200), big_light_jpg, dpi=(300, 300), quality=75, subsampling=2)
+    assert big_light_jpg.stat().st_size < 2 * 1024 * 1024
     big_rgba = make_synthetic_portrait(2200, 2800).convert("RGBA")
     big_rgba.save(folder / "IMG_01.png", format="PNG")
     # Ensure > 2MB RGBA file triggers convert-before-resize path
@@ -176,13 +179,16 @@ def test_stage1(tmp: Path) -> None:
     work = ROOT / ".tmp_staging" / "smoke_test_job"
     p_prep = run_cmd([str(PREP_SRGB), "--input", str(folder), "--work-dir", str(work)])
     manifest = json.loads(p_prep.stdout)
-    assert manifest["count"] == 2
-    targets = [Path(it["target_output_path"]).name for it in manifest["items"]]
-    assert len(set(targets)) == 2, f"Same-stem collision not avoided: {targets}"
-    by_ext = {Path(it["original_path"]).suffix.lower(): it for it in manifest["items"]}
-    assert by_ext[".jpg"]["fast_bypass_copy"] is True
-    assert by_ext[".png"]["resized_for_ai"] is True
-    assert max(by_ext[".png"]["staged_width"], by_ext[".png"]["staged_height"]) == 2048
+    assert manifest["count"] == 3
+    img01_targets = [Path(it["target_output_path"]).name for it in manifest["items"] if Path(it["original_path"]).stem == "IMG_01"]
+    assert len(set(img01_targets)) == 2, f"Same-stem collision not avoided: {img01_targets}"
+    by_name = {Path(it["original_path"]).name: it for it in manifest["items"]}
+    assert by_name["IMG_01.jpg"]["fast_bypass_copy"] is True
+    assert by_name["LIGHT_HI_RES.jpg"]["fast_bypass_copy"] is False
+    assert by_name["LIGHT_HI_RES.jpg"]["resized_for_ai"] is True
+    assert max(by_name["LIGHT_HI_RES.jpg"]["staged_width"], by_name["LIGHT_HI_RES.jpg"]["staged_height"]) == 2048
+    assert by_name["IMG_01.png"]["resized_for_ai"] is True
+    assert max(by_name["IMG_01.png"]["staged_width"], by_name["IMG_01.png"]["staged_height"]) == 2048
 
     # finalize_retouch.py: native size, auto-versioning _2, --preview-copy, safe --cleanup-staging
     ai_img = tmp / "ai_out.png"
@@ -256,6 +262,7 @@ def test_stage2(tmp: Path) -> None:
     check_jpeg_spec(ca_path, (1181, 1654), 600)
     assert ca_path.stat().st_size <= 4_000_000, f"5x7_ca exceeded 4MB: {ca_path.stat().st_size}"
     assert "ca_compliant" in ca_out and "eye_from_bottom_mm" in ca_out
+    assert "upscale_factor" in ca_out and "raw_crop_px" in ca_out and "upscale_warning" in ca_out
     plain_5x7 = by_lbl["5x7"]
     check_jpeg_spec(Path(plain_5x7["output"]), (1181, 1654), 600)
     assert "ca_compliant" not in plain_5x7, "Plain 5x7 must stay custom RxC, not 5x7_ca"

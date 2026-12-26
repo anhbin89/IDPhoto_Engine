@@ -56,7 +56,7 @@ Ví dụ nhánh `Customize`:
 .venv/bin/python .agents/skills/idphoto-retouch/scripts/build_prompt.py --preset customize --bg "#ffffff" --outfit white_shirt --skin studio --face blemish,eyebags --hair flyaways --acc remove_glasses,button_all --notes "<ghi_chu_khach>"
 ```
 
-- `prep_srgb.py` tự bypass giải mã với JPEG `sRGB <= 2 MB` đúng chiều EXIF, tự convert trước khi resize với `CMYK/LAB/RGBA/LA > 2 MB`, tự tránh đụng tên khi trùng stem khác đuôi, tự dọn staging cũ `> 24h` và xuất `<work-dir>/manifest.json`.
+- `prep_srgb.py` tự bypass giải mã với JPEG `sRGB <= 2 MB` & cạnh dài `<= 2048 px` đúng chiều EXIF; tự hạ về `max_edge <= 2048 px` (lưu tạm `q=92, 4:2:0` nhẹ) bất kể dung lượng gốc, tự convert trước khi resize với `CMYK/LAB/RGBA/LA`, tự tránh đụng tên khi trùng stem khác đuôi, tự dọn staging cũ `> 24h` và xuất `<work-dir>/manifest.json`.
 - `build_prompt.py` (stdlib thuần, tức thì) xuất sẵn đủ **5 khối prompt chuẩn** (khóa nhận diện & khung rộng, ánh sáng studio/mi mắt tự nhiên, retouch, phông, áo/cổ áo).
 - **Zero `read_file`**: KHÔNG gọi `read_file` mở ảnh đầu vào hay kết quả; chỉ dùng khi người dùng chủ động yêu cầu soi lỗi một ảnh cụ thể.
 

@@ -274,12 +274,13 @@ def save_jpeg_srgb(
     dpi: tuple[int, int] = (300, 300),
     quality: int = 100,
     exif: bytes | None = None,
+    subsampling: int = 0,
 ) -> None:
     """
     Lưu ảnh JPEG chuẩn in IDPhoto_Engine:
     - Baseline JPEG (`progressive=False`)
-    - Chroma subsampling 4:4:4 (`subsampling=0`)
-    - `quality=100` mặc định (chỉ đổi khi người dùng yêu cầu rõ)
+    - Chroma subsampling mặc định `0` (4:4:4; staging tạm cho AI có thể truyền `2` = 4:2:0)
+    - `quality=100` mặc định (chỉ đổi khi người dùng yêu cầu rõ hoặc file staging tạm)
     - Bắt buộc nhúng ICC profile `sRGB` và metadata `dpi`.
     """
     out_path = Path(out_path)
@@ -287,7 +288,7 @@ def save_jpeg_srgb(
     save_kwargs: dict = {
         "format": "JPEG",
         "quality": int(quality),
-        "subsampling": 0,
+        "subsampling": int(subsampling),
         "progressive": False,
         "dpi": (int(dpi[0]), int(dpi[1])),
         "icc_profile": SRGB_ICC_BYTES,
