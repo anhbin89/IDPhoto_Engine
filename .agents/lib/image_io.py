@@ -4,8 +4,9 @@ Module dùng chung cho các script xử lý ảnh trong dự án IDPhoto_Engine 
 - Lọc file/thư mục ẩn và file rác hệ thống (macOS `._*`, `.DS_Store`, Windows `Thumbs.db`, `desktop.ini`).
 - Đọc thống nhất mọi định dạng ảnh (.psd, .psb, .heic, .heif, .tif, .tiff, .png, .jpg, .jpeg, .jfif, .webp, .bmp, .gif)
   kèm EXIF orientation, DPI gốc, ICC profile thực và chuẩn hóa sang sRGB qua `color_srgb.py`.
-- Tiện ích chung: phân tích kích thước `cm` (`parse_size_cm`), quy đổi pixel (`cm_to_px`),
-  quét thư mục đệ quy an toàn (`collect_images_recursive`), và tạo đường dẫn ngang hàng chống ghi đè.
+- Tiện ích chung: đọc header ảnh nhanh (`inspect_image_header`), quét thư mục đệ quy an toàn
+  (`collect_images_recursive`), padding mượt dùng chung (`strip_is_uniform_backdrop`, `pad_top_smooth`,
+  `pad_sides_smooth`, `pad_borders_smooth`), và tạo đường dẫn ngang hàng chống ghi đè.
 
 Lưu ý: Top-level chỉ import thư viện chuẩn Python để các script gọi `ensure_venv()` an toàn
 trước khi nạp Pillow / psd-tools / pillow-heif / numpy.
@@ -62,12 +63,9 @@ SUPPORTED_EXTS = {
     ".heif",
 }
 
-SIZE_PATTERN = re.compile(
-    r"^\s*(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*[xX×*]\s*(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*$",
-    re.IGNORECASE,
-)
-
 _BACKENDS_INITIALIZED = False
+_HEIF_INITIALIZED = False
+_PSD_INITIALIZED = False
 HEIF_AVAILABLE = False
 PSD_AVAILABLE = False
 
@@ -151,28 +149,11 @@ def ensure_venv(script_path: Path | str, project_root: Path | None = None) -> No
     sys.exit(1)
 
 
-def init_image_backends() -> tuple[bool, bool]:
-    """
-    Khởi tạo Pillow (tắt giới hạn DecompressionBomb cho ảnh độ phân giải lớn),
-    đăng ký pillow-heif, nạp `color_srgb` và kiểm tra psd-tools (cache ở module-level
-    để tránh import lặp lại trong từng hàm mà vẫn an toàn cho `ensure_venv()`).
-    Trả về `(heif_available, psd_available)`.
-    """
-    global _BACKENDS_INITIALIZED, HEIF_AVAILABLE, PSD_AVAILABLE
-    global _PIL_IMAGE, _PIL_IMAGE_OPS, _PSD_IMAGE, _PSD_RESOURCE, _COLOR_SRGB
-    if _BACKENDS_INITIALIZED:
-        return HEIF_AVAILABLE, PSD_AVAILABLE
-
-    from PIL import Image as PilImage, ImageOps
-
-    PilImage.MAX_IMAGE_PIXELS = None
-    _PIL_IMAGE = PilImage
-    _PIL_IMAGE_OPS = ImageOps
-
-    import color_srgb as color_srgb_mod
-
-    _COLOR_SRGB = color_srgb_mod
-
+def _ensure_heif_backend() -> bool:
+    """Lazy-import `pillow_heif` chỉ khi thực sự gặp file `.heic/.heif`."""
+    global _HEIF_INITIALIZED, HEIF_AVAILABLE
+    if _HEIF_INITIALIZED:
+        return HEIF_AVAILABLE
     try:
         import pillow_heif  # type: ignore
 
@@ -180,7 +161,15 @@ def init_image_backends() -> tuple[bool, bool]:
         HEIF_AVAILABLE = True
     except Exception:
         HEIF_AVAILABLE = False
+    _HEIF_INITIALIZED = True
+    return HEIF_AVAILABLE
 
+
+def _ensure_psd_backend() -> bool:
+    """Lazy-import `psd_tools` chỉ khi thực sự gặp file `.psd/.psb`."""
+    global _PSD_INITIALIZED, PSD_AVAILABLE, _PSD_IMAGE, _PSD_RESOURCE
+    if _PSD_INITIALIZED:
+        return PSD_AVAILABLE
     try:
         from psd_tools import PSDImage
         from psd_tools.constants import Resource
@@ -192,9 +181,29 @@ def init_image_backends() -> tuple[bool, bool]:
         _PSD_IMAGE = None
         _PSD_RESOURCE = None
         PSD_AVAILABLE = False
+    _PSD_INITIALIZED = True
+    return PSD_AVAILABLE
 
+
+def init_image_backends() -> None:
+    """
+    Khởi tạo nhẹ Pillow (tắt giới hạn DecompressionBomb cho ảnh độ phân giải lớn)
+    và nạp `color_srgb`. KHÔNG nạp sẵn `pillow-heif` hay `psd-tools` để giữ startup nhanh.
+    """
+    global _BACKENDS_INITIALIZED, _PIL_IMAGE, _PIL_IMAGE_OPS, _COLOR_SRGB
+    if _BACKENDS_INITIALIZED:
+        return
+
+    from PIL import Image as PilImage, ImageOps
+
+    PilImage.MAX_IMAGE_PIXELS = None
+    _PIL_IMAGE = PilImage
+    _PIL_IMAGE_OPS = ImageOps
+
+    import color_srgb as color_srgb_mod
+
+    _COLOR_SRGB = color_srgb_mod
     _BACKENDS_INITIALIZED = True
-    return HEIF_AVAILABLE, PSD_AVAILABLE
 
 
 def is_ignored_entry(name: str) -> bool:
@@ -205,13 +214,6 @@ def is_ignored_entry(name: str) -> bool:
     if not name or name.startswith("."):
         return True
     return name.lower() in SYSTEM_JUNK_NAMES
-
-
-def is_supported_image(path: Path) -> bool:
-    """Kiểm tra file có thuộc định dạng ảnh hỗ trợ và không phải file rác hệ thống."""
-    if not path.is_file() or is_ignored_entry(path.name):
-        return False
-    return path.suffix.lower() in SUPPORTED_EXTS
 
 
 def collect_images_recursive(input_path: Path) -> list[Path]:
@@ -246,18 +248,16 @@ def collect_images_recursive(input_path: Path) -> list[Path]:
     raise FileNotFoundError(f"Đường dẫn đầu vào không tồn tại: {input_path}")
 
 
-def cm_to_px(cm: float, dpi: int = DPI_DEFAULT) -> int:
-    return max(1, round((cm / CM_PER_INCH) * dpi))
-
-
-def px_to_cm(px: int, dpi: float = DPI_DEFAULT) -> float:
-    return (px / dpi) * CM_PER_INCH
-
-
-def format_cm(value: float) -> str:
-    """Định dạng số cm gọn gàng cho tên thư mục (vd 15.20 -> '15.2', 21.0 -> '21')."""
-    text = f"{value:.4f}".rstrip("0").rstrip(".")
-    return text or "0"
+def resolve_non_overwriting_path(target_path: Path) -> Path:
+    """Trả về `target_path` nếu chưa tồn tại, ngược lại tự tăng hậu tố `_2`, `_3`, ... trước đuôi file."""
+    if not target_path.exists():
+        return target_path
+    idx = 2
+    while True:
+        candidate = target_path.with_name(f"{target_path.stem}_{idx}{target_path.suffix}")
+        if not candidate.exists():
+            return candidate
+        idx += 1
 
 
 def resolve_sibling_output_dir(input_path: Path, suffix: str) -> Path:
@@ -285,32 +285,7 @@ def resolve_sibling_output_file(input_path: Path, suffix: str, ext: str = ".jpg"
     base_name = input_path.name if input_path.is_dir() else input_path.stem
     parent_dir = input_path.parent
     prefix = f"{base_name}_{suffix}"
-
-    candidate = parent_dir / f"{prefix}{ext}"
-    counter = 2
-    while candidate.exists():
-        candidate = parent_dir / f"{prefix}_{counter}{ext}"
-        counter += 1
-    return candidate
-
-
-def parse_size_cm(size_str: str) -> tuple[float, float, str]:
-    """
-    Phân tích chuỗi kích thước cm (vd '15.2x21', '15,2 x 21', '15.2cmx21cm').
-    Trả về `(w_cm, h_cm, size_tag)`.
-    """
-    match = SIZE_PATTERN.match(size_str.strip())
-    if not match:
-        raise ValueError(
-            f"Kích thước không hợp lệ: '{size_str}'. "
-            "Hãy nhập theo dạng '<rộng>x<cao>' tính bằng cm (ví dụ: 15.2x21)."
-        )
-    w_cm = float(match.group(1).replace(",", "."))
-    h_cm = float(match.group(2).replace(",", "."))
-    if w_cm <= 0 or h_cm <= 0:
-        raise ValueError(f"Kích thước phải lớn hơn 0 cm (nhận được: {w_cm}x{h_cm}).")
-    size_tag = f"{format_cm(w_cm)}x{format_cm(h_cm)}"
-    return w_cm, h_cm, size_tag
+    return resolve_non_overwriting_path(parent_dir / f"{prefix}{ext}")
 
 
 def valid_dpi(raw_dpi: Any, default: tuple[int, int] = (DPI_DEFAULT, DPI_DEFAULT)) -> tuple[int, int]:
@@ -398,19 +373,69 @@ def _extract_psd_icc(psd: Any) -> bytes | None:
     return None
 
 
+def inspect_image_header(
+    path: Path,
+) -> tuple[int, int, tuple[float, float] | None, int]:
+    """
+    Đọc header ảnh KHÔNG giải mã pixel (hỗ trợ cả PSD/PSB & HEIC/HEIF qua lazy-import):
+    - PSD/PSB: đọc kích thước và `RESOLUTION_INFO` (chia đúng fixed-point `65536.0`).
+    - Ảnh khác: đọc kích thước, metadata DPI và EXIF Orientation (hoán vị W/H & DPI nếu orientation 5..8).
+    Trả về `(width_px, height_px, exact_dpi_or_none, orientation)`.
+    """
+    init_image_backends()
+    ext = path.suffix.lower()
+    if ext in PSD_EXTS:
+        if not _ensure_psd_backend() or _PSD_IMAGE is None:
+            raise RuntimeError(
+                "Thiếu thư viện 'psd-tools' để đọc file PSD/PSB. "
+                "Hãy chạy bằng .venv của dự án hoặc cài đặt requirements.txt."
+            )
+        psd = _PSD_IMAGE.open(path)
+        exact_dpi = _extract_psd_dpi_exact(psd)
+        return int(psd.width), int(psd.height), exact_dpi, 1
+
+    if ext in HEIF_EXTS and not _ensure_heif_backend():
+        raise RuntimeError(
+            "Thiếu thư viện 'pillow-heif' để đọc file HEIC/HEIF. "
+            "Hãy chạy bằng .venv của dự án hoặc cài đặt: pip install pillow-heif (hoặc pip install -r requirements.txt)."
+        )
+
+    with _PIL_IMAGE.open(path) as opened:
+        try:
+            opened.seek(0)
+        except Exception:
+            pass
+        w_px, h_px = opened.size
+        exact_dpi = parse_exact_dpi(opened.info.get("dpi"))
+        orientation = 1
+        try:
+            exif_obj = opened.getexif()
+            if exif_obj:
+                orientation = int(exif_obj.get(ORIENTATION_TAG, 1) or 1)
+        except Exception:
+            orientation = 1
+        if orientation in (5, 6, 7, 8):
+            w_px, h_px = h_px, w_px
+            if exact_dpi is not None:
+                exact_dpi = (exact_dpi[1], exact_dpi[0])
+        return int(w_px), int(h_px), exact_dpi, orientation
+
+
 def load_image_raw_with_meta(
     path: Path,
+    include_exif: bool = False,
 ) -> tuple["Image.Image", bytes | None, tuple[int, int], bytes | None]:
     """
     Đọc ảnh (bao gồm PSD/PSB/HEIC/TIFF/PNG/JPG...) chưa chuyển đổi màu,
     đã áp dụng EXIF orientation.
+    Mặc định `include_exif=False` để bỏ qua bước parse/serialize EXIF không cần thiết.
     Trả về `(pil_img, icc_bytes, dpi_tuple, exif_bytes)`.
     """
     init_image_backends()
 
     ext = path.suffix.lower()
     if ext in PSD_EXTS:
-        if not PSD_AVAILABLE or _PSD_IMAGE is None:
+        if not _ensure_psd_backend() or _PSD_IMAGE is None:
             raise RuntimeError(
                 "Thiếu thư viện 'psd-tools' để đọc file PSD/PSB. "
                 "Hãy chạy bằng .venv của dự án hoặc cài đặt requirements.txt."
@@ -419,14 +444,14 @@ def load_image_raw_with_meta(
         psd = _PSD_IMAGE.open(path)
         exact_dpi = _extract_psd_dpi_exact(psd)
         dpi = valid_dpi(exact_dpi)
-        exif_bytes = _extract_psd_exif(psd)
+        exif_bytes = _extract_psd_exif(psd) if include_exif else None
         icc_bytes = _extract_psd_icc(psd)
         img = psd.composite(apply_icc=False)
         if img is None:
             raise ValueError("Không thể trích xuất dữ liệu ảnh từ file PSD/PSB.")
         return img, icc_bytes, dpi, exif_bytes
 
-    if ext in HEIF_EXTS and not HEIF_AVAILABLE:
+    if ext in HEIF_EXTS and not _ensure_heif_backend():
         raise RuntimeError(
             "Thiếu thư viện 'pillow-heif' để đọc file HEIC/HEIF. "
             "Hãy chạy bằng .venv của dự án hoặc cài đặt: pip install pillow-heif (hoặc pip install -r requirements.txt)."
@@ -453,7 +478,7 @@ def load_image_raw_with_meta(
         img.load()
         if orientation in (5, 6, 7, 8):
             dpi = (dpi[1], dpi[0])
-        exif_bytes = sanitize_exif(exif_obj)
+        exif_bytes = sanitize_exif(exif_obj) if include_exif else None
         return img.copy(), icc_bytes, dpi, exif_bytes
 
 
@@ -462,8 +487,115 @@ def load_image_srgb(path: Path) -> tuple["Image.Image", str | None]:
     Đọc bất kỳ ảnh hỗ trợ nào (kể cả PSD/PSB/HEIC), áp dụng EXIF orientation và
     chuẩn hóa về sRGB (RGB 8-bit) qua `color_srgb.py` (ghép nền trắng cho alpha).
     """
-    img, icc_bytes, _, _ = load_image_raw_with_meta(path)
+    img, icc_bytes, _, _ = load_image_raw_with_meta(path, include_exif=False)
     return _COLOR_SRGB.convert_to_srgb_rgb(img, icc_bytes=icc_bytes, alpha_bg_color=_COLOR_SRGB.WHITE)
+
+
+def strip_is_uniform_backdrop(strip: Any, ref_color: Any) -> bool:
+    """Kiểm tra một dải pixel biên có phải phông studio đồng nhất quanh `ref_color` không."""
+    import numpy as np
+
+    if strip.size == 0:
+        return False
+    arr = strip.astype(np.float32)
+    std_max = float(np.max(np.std(arr, axis=(0, 1))))
+    diff = np.linalg.norm(arr - ref_color[None, None, :], axis=2)
+    p98_diff = float(np.percentile(diff, 98))
+    return std_max <= 18.0 and p98_diff <= 32.0
+
+
+def _smooth_1d_profile(profile: Any, kernel: int) -> Any:
+    import numpy as np
+
+    pad_k = kernel // 2
+    padded = np.pad(profile, ((pad_k, pad_k), (0, 0)), mode="edge")
+    cumsum = np.cumsum(np.vstack([np.zeros((1, 3), dtype=np.float32), padded]), axis=0)
+    return (cumsum[kernel:] - cumsum[:-kernel]) / float(kernel)
+
+
+def pad_top_smooth(img: "Image.Image", pad_top: int) -> "Image.Image":
+    """Mở rộng mượt mép trên (fade từ profile mép trên về màu trung bình)."""
+    if pad_top <= 0:
+        return img
+    import numpy as np
+
+    init_image_backends()
+    arr = np.asarray(img, dtype=np.uint8)
+    h, w, _ = arr.shape
+    sample_h = max(4, min(16, h // 40 or 4))
+    top_profile = arr[:sample_h, :, :].mean(axis=0, dtype=np.float32)
+    kernel = max(5, min(31, (w // 40) | 1))
+    smooth_prof = _smooth_1d_profile(top_profile, kernel)
+    mean_color = smooth_prof.mean(axis=0, keepdims=True)
+    t = np.linspace(0.0, 1.0, pad_top, dtype=np.float32)[:, None, None]
+    top_pad = (1.0 - t) * mean_color[None, :, :] + t * smooth_prof[None, :, :]
+    top_pad_u8 = np.clip(np.rint(top_pad), 0, 255).astype(np.uint8)
+    return _PIL_IMAGE.fromarray(np.vstack([top_pad_u8, arr]), mode="RGB")
+
+
+def pad_sides_smooth(img: "Image.Image", pad_left: int, pad_right: int) -> "Image.Image":
+    """Mở rộng mượt mép trái/phải."""
+    if pad_left <= 0 and pad_right <= 0:
+        return img
+    import numpy as np
+
+    init_image_backends()
+    arr = np.asarray(img, dtype=np.uint8)
+    h, w, _ = arr.shape
+    sample_w = max(4, min(16, w // 40 or 4))
+
+    def build_side(edge_strip: Any, pad_w: int, is_left: bool) -> Any:
+        prof = edge_strip.mean(axis=1, dtype=np.float32)
+        kernel = max(5, min(31, (h // 40) | 1))
+        smooth_prof = _smooth_1d_profile(prof, kernel)
+        mean_color = smooth_prof.mean(axis=0, keepdims=True)
+        t = (
+            np.linspace(0.0, 1.0, pad_w, dtype=np.float32)[None, :, None]
+            if is_left
+            else np.linspace(1.0, 0.0, pad_w, dtype=np.float32)[None, :, None]
+        )
+        pad_block = (1.0 - t) * mean_color[:, None, :] + t * smooth_prof[:, None, :]
+        return np.clip(np.rint(pad_block), 0, 255).astype(np.uint8)
+
+    parts = []
+    if pad_left > 0:
+        parts.append(build_side(arr[:, :sample_w, :], pad_left, is_left=True))
+    parts.append(arr)
+    if pad_right > 0:
+        parts.append(build_side(arr[:, w - sample_w :, :], pad_right, is_left=False))
+    return _PIL_IMAGE.fromarray(np.hstack(parts), mode="RGB")
+
+
+def pad_borders_smooth(
+    img: "Image.Image",
+    pad_left: int = 0,
+    pad_top: int = 0,
+    pad_right: int = 0,
+    pad_bottom: int = 0,
+) -> "Image.Image":
+    """Mở rộng mượt cả 4 cạnh (top, left/right, và bottom nếu cần)."""
+    out = img
+    if pad_top > 0:
+        out = pad_top_smooth(out, pad_top)
+    if pad_left > 0 or pad_right > 0:
+        out = pad_sides_smooth(out, pad_left, pad_right)
+    if pad_bottom > 0:
+        import numpy as np
+
+        init_image_backends()
+        arr = np.asarray(out, dtype=np.uint8)
+        h, w, _ = arr.shape
+        sample_h = max(4, min(16, h // 40 or 4))
+        bot_profile = arr[h - sample_h :, :, :].mean(axis=0, dtype=np.float32)
+        kernel = max(5, min(31, (w // 40) | 1))
+        smooth_prof = _smooth_1d_profile(bot_profile, kernel)
+        # Mép dưới fade nhẹ theo cột để không lộ đường nối với áo/vai
+        mean_color = smooth_prof.mean(axis=0, keepdims=True)
+        t = np.linspace(0.0, 0.35, pad_bottom, dtype=np.float32)[:, None, None]
+        bot_pad = (1.0 - t) * smooth_prof[None, :, :] + t * mean_color[None, :, :]
+        bot_pad_u8 = np.clip(np.rint(bot_pad), 0, 255).astype(np.uint8)
+        out = _PIL_IMAGE.fromarray(np.vstack([arr, bot_pad_u8]), mode="RGB")
+    return out
 
 
 def get_staging_root(project_root: Path | None = None) -> Path:

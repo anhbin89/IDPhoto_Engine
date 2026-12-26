@@ -31,3 +31,4 @@
 *.icc binary
 *.icm binary
 *.pdf binary
+*.onnx binary

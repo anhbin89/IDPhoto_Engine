@@ -9,15 +9,15 @@ description: Quy tắc bất biến toàn cục & định tuyến 3 giai đoạn
 - **Thực thi script**: Luôn gọi trực tiếp `.venv/bin/python` *(macOS/Linux)* hoặc `.venv\Scripts\python.exe` *(Windows)*. **Không** chạy thêm lệnh kiểm tra ICC rời rạc (`python3 -c`, `sips`, `exiftool`...) trước/sau script — đọc kết quả trực tiếp từ JSON/log trả về của script.
 - **Chuẩn xuất file (cả 3 giai đoạn)**: Mọi JPEG xuất ra đều nhúng **ICC `sRGB`**, **Baseline JPEG (`progressive=False`)**, **`quality=100`**, **`subsampling=0`** *(riêng `5x5` tự hạ nhẹ nếu vượt `240 KB` cho DS-160)*. Chuyển màu (`sRGB`/CMYK/RGBA/untagged) và lọc file rác hệ thống (`.DS_Store`, `._*`, `Thumbs.db`) đã được xử lý tự động qua `.agents/lib/`.
 - **Bảo toàn nhận diện**: Giữ nguyên **100%** cấu trúc xương mặt, tỷ lệ ngũ quan, nốt ruồi/đặc điểm cố định và độ chân thực da; tuyệt đối không tự thêm mi giả/nối mi hay trang điểm mắt nặng.
-- **Ảnh kéo thả (`.user_uploaded/`)**: Nhắc nhẹ người dùng copy đường dẫn Finder (`Option + Cmd + C`) dán vào chat để output nằm ngang hàng đúng tên gốc trên máy.
+- **Ảnh kéo thả (`.user_uploaded/`)**: Nhắc nhẹ người dùng copy đường dẫn dán vào chat (*macOS*: `Option + Cmd + C` · *Windows*: `Ctrl + Shift + C` hoặc `Shift + Chuột phải → Copy as path`) để output nằm ngang hàng đúng tên gốc trên máy.
 
 ## 2. Quy tắc đặt tên Output (Chống ghi đè)
 - **Input là file `/dir/tengoc.ext`**:
   - GĐ1 (Retouch — giữ nguyên khung rộng & độ phân giải gốc Nano Banana, không crop): `/dir/tengoc_retouch.jpg` *(tự tăng `_retouch_2.jpg`, `_retouch_3.jpg`... nếu đã tồn tại)*.
-  - GĐ2 (Crop): `/dir/tengoc_retouch[_N]_<kichthuoc>.jpg` *(giữ đúng tên bản Retouch được chọn)*.
-  - GĐ3 (Print Sheet): `/dir/<stem>_sheet_<khogiay>[_2].jpg` *(nếu 1 tờ)* hoặc `/dir/<stem>_sheet_<khogiay>[_2]/` *(nếu ≥ 2 tờ hoặc `hybrid`)*.
-- **Input là folder `/dir/TenFolder/`** *(bảo toàn thư mục con)*:
-  - GĐ1: `/dir/TenFolder_retouch/` · GĐ2: `/dir/TenFolder_retouch_<kichthuoc>/` · GĐ3: `/dir/<TenFolder_da_crop>_sheet_<khogiay>[_2]/`.
+  - GĐ2 (Crop): `/dir/tengoc_retouch[_N]_<kichthuoc>[_2].jpg` *(tự tăng `_2`, `_3`... chống ghi đè khi crop lại)*.
+  - GĐ3 (Print Sheet): `/dir/<stem>_sheet_<khogiay>[_2].jpg` *(nếu 1 tờ trên file đơn)* hoặc tách riêng thư mục ngang hàng theo từng khổ `/dir/<stem>_sheet_<khogiay>[_2]/` *(nếu ≥ 2 tờ hoặc `hybrid` — dễ đẩy hàng đợi máy lab theo khổ giấy)*.
+- **Input là folder `/dir/TenFolder/`** *(bảo toàn thư mục con, tự phân biệt file trùng stem khác đuôi)*:
+  - GĐ1: `/dir/TenFolder_retouch/` · GĐ2: `/dir/TenFolder_retouch_<kichthuoc>[_2]/` · GĐ3: `/dir/<TenFolder_da_crop>_sheet_<khogiay>[_2]/`.
 
 ## 3. Định tuyến & Chế độ tương tác
 

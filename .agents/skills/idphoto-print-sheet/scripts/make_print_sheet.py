@@ -17,27 +17,24 @@ if str(_LIB_DIR) not in sys.path:
     sys.path.insert(0, str(_LIB_DIR))
 
 from image_io import (  # noqa: E402
+    SUPPORTED_EXTS,
     ensure_venv,
     init_image_backends,
+    inspect_image_header,
     is_ignored_entry,
+    load_image_srgb,
     resolve_sibling_output_dir,
     resolve_sibling_output_file,
 )
 
 ensure_venv(__file__, project_root=_SCRIPT_DIR.parents[3])
-HAS_HEIF, HAS_PSD = init_image_backends()
+init_image_backends()
 
-from PIL import Image, ImageOps  # noqa: E402
-
-if HAS_PSD:
-    from psd_tools import PSDImage  # type: ignore  # noqa: E402
+from PIL import Image  # noqa: E402
 
 from color_srgb import (  # noqa: E402
     GRAY,
-    SRGB_ICC_BYTES,
-    WHITE,
-    convert_to_srgb_rgb,
-    extract_icc_profile,
+    save_jpeg_srgb,
 )
 
 DPI = 300
@@ -75,22 +72,6 @@ def build_spacing_levels(
 # ở bất kỳ vị trí nào trong phần stem tên file (không kế thừa thư mục cha).
 QTY_PATTERN = re.compile(r"(?<!\d)(\d+)tam(?![a-zA-ZÀ-ỹ\u0300-\u036f])", re.IGNORECASE)
 
-SUPPORTED_EXTS = {
-    ".jpg",
-    ".jpeg",
-    ".jfif",
-    ".png",
-    ".webp",
-    ".tif",
-    ".tiff",
-    ".bmp",
-    ".gif",
-}
-if HAS_HEIF:
-    SUPPORTED_EXTS.update({".heic", ".heif"})
-if HAS_PSD:
-    SUPPORTED_EXTS.update({".psd", ".psb"})
-
 
 def cm_to_px(cm: float, dpi: int | None = None) -> int:
     d = DPI if dpi is None else dpi
@@ -107,12 +88,11 @@ TOL_CM = 0.06  # Dung sai 0.6mm cho sai số làm tròn pixel/DPI
 
 @dataclass(frozen=True)
 class PaperSpec:
-    key: str  # "9x12.7" | "10x15" | "12.7x18" | "15x21"
+    key: str  # "9x12.7" | "10x15" | "11x15" | "12.7x18" | "15x21"
     label: str
     w_cm: float
     h_cm: float
     default_price: int
-    output_dir_name: str
     file_prefix: str
 
     @property
@@ -136,7 +116,6 @@ PAPER_SPECS: tuple[PaperSpec, ...] = (
         w_cm=9.0,
         h_cm=12.7,
         default_price=2700,
-        output_dir_name="output_9x12.7",
         file_prefix="sheet_9x12.7",
     ),
     PaperSpec(
@@ -145,7 +124,6 @@ PAPER_SPECS: tuple[PaperSpec, ...] = (
         w_cm=10.0,
         h_cm=15.0,
         default_price=3200,
-        output_dir_name="output_10x15",
         file_prefix="sheet_10x15",
     ),
     PaperSpec(
@@ -154,7 +132,6 @@ PAPER_SPECS: tuple[PaperSpec, ...] = (
         w_cm=11.0,
         h_cm=15.0,
         default_price=3200,
-        output_dir_name="output_11x15",
         file_prefix="sheet_11x15",
     ),
     PaperSpec(
@@ -163,7 +140,6 @@ PAPER_SPECS: tuple[PaperSpec, ...] = (
         w_cm=12.7,
         h_cm=18.0,
         default_price=3700,
-        output_dir_name="output_12.7x18",
         file_prefix="sheet_12.7x18",
     ),
     PaperSpec(
@@ -172,7 +148,6 @@ PAPER_SPECS: tuple[PaperSpec, ...] = (
         w_cm=15.0,
         h_cm=21.0,
         default_price=4800,
-        output_dir_name="output_15x21",
         file_prefix="sheet_15x21",
     ),
 )
@@ -393,88 +368,16 @@ class OptionSummary:
 # ---------------------------------------------------------------------------
 
 
-def _parse_dpi_with_flag(info: dict) -> tuple[float, float, bool]:
-    raw = info.get("dpi")
-    if isinstance(raw, (tuple, list)) and len(raw) >= 2:
-        try:
-            dx = float(raw[0])
-            dy = float(raw[1])
-            if 10.0 <= dx <= 10000.0 and 10.0 <= dy <= 10000.0:
-                return dx, dy, True
-        except Exception:
-            pass
-    return float(DPI), float(DPI), False
-
-
-def _parse_dpi(info: dict) -> tuple[float, float]:
-    dx, dy, _ = _parse_dpi_with_flag(info)
-    return dx, dy
-
-
-def _get_exif_orientation(img: Image.Image) -> int:
-    try:
-        exif = img.getexif()
-        if exif:
-            return int(exif.get(274, 1))
-    except Exception:
-        pass
-    return 1
-
-
-def _open_raw_image(path: Path) -> tuple[Image.Image, bytes | None, tuple[float, float]]:
-    ext = path.suffix.lower()
-    if ext in {".psd", ".psb"} and HAS_PSD:
-        psd = PSDImage.open(str(path))
-        composite = psd.composite()
-        dpi = (float(DPI), float(DPI))
-        try:
-            res = psd.image_resources.get_data(1005)
-            if res and hasattr(res, "horizontal") and hasattr(res, "vertical"):
-                dx = float(res.horizontal)
-                dy = float(res.vertical)
-                if 10.0 <= dx <= 10000.0 and 10.0 <= dy <= 10000.0:
-                    dpi = (dx, dy)
-        except Exception:
-            pass
-        icc = None
-        try:
-            icc_raw = psd.image_resources.get_data(1039)
-            if isinstance(icc_raw, (bytes, bytearray)) and icc_raw:
-                icc = bytes(icc_raw)
-        except Exception:
-            pass
-        return composite, icc, dpi
-
-    with Image.open(path) as opened:
-        dpi = _parse_dpi(opened.info)
-        orientation = _get_exif_orientation(opened)
-        icc = extract_icc_profile(opened)
-        img = ImageOps.exif_transpose(opened)
-        img.load()
-        if orientation in (5, 6, 7, 8):
-            dpi = (dpi[1], dpi[0])
-        return img, icc, dpi
-
-
-def load_image_srgb(path: Path) -> tuple[Image.Image, str | None]:
-    img, icc, _ = _open_raw_image(path)
-    return convert_to_srgb_rgb(img, icc_bytes=icc, alpha_bg_color=WHITE)
-
-
 def inspect_photo(index: int, path: Path, root: Path) -> PhotoItem:
-    ext = path.suffix.lower()
-    dpi_found = True
-    if ext in {".psd", ".psb"} and HAS_PSD:
-        img, _, (dx, dy) = _open_raw_image(path)
-        w_px_orig, h_px_orig = img.size
+    # Đọc header qua `image_io.inspect_image_header` (không composite PSD, chia đúng DPI 16.16,
+    # lazy-import psd_tools / pillow_heif chỉ khi thực sự cần).
+    w_px_orig, h_px_orig, exact_dpi, _ = inspect_image_header(path)
+    if exact_dpi is not None:
+        dx, dy = exact_dpi
+        dpi_found = True
     else:
-        with Image.open(path) as opened:
-            dx, dy, dpi_found = _parse_dpi_with_flag(opened.info)
-            orientation = _get_exif_orientation(opened)
-            w_px_orig, h_px_orig = opened.size
-            if orientation in (5, 6, 7, 8):
-                w_px_orig, h_px_orig = h_px_orig, w_px_orig
-                dx, dy = dy, dx
+        dx, dy = float(DPI), float(DPI)
+        dpi_found = False
 
     w_cm = px_to_cm(w_px_orig, dx)
     h_cm = px_to_cm(h_px_orig, dy)
@@ -2169,6 +2072,7 @@ def _compute_plans_fixed_spacing(
     margin_cm: float,
     gap_cm: float,
     price_map: dict[str, int],
+    only_paper_key: str | None = None,
 ) -> dict[str, OptionSummary]:
     margin_px = max(0, cm_to_px(margin_cm))
     gap_px = max(0, cm_to_px(gap_cm))
@@ -2176,8 +2080,10 @@ def _compute_plans_fixed_spacing(
     plans: dict[str, OptionSummary] = {}
     pure_sheets: dict[str, list[SheetPlan]] = {}
 
-    # 1. Tính 4 phương án thuần 1 khổ giấy
-    for spec in PAPER_SPECS:
+    target_specs = (PAPER_BY_KEY[only_paper_key],) if only_paper_key else PAPER_SPECS
+
+    # 1. Tính các phương án thuần 1 khổ giấy (chỉ 1 khổ nếu only_paper_key được chỉ định)
+    for spec in target_specs:
         mode_key = f"all-{spec.key}"
         oversized = [it for it in items if not it.fits_paper(spec.key)]
         if oversized:
@@ -2201,6 +2107,9 @@ def _compute_plans_fixed_spacing(
                 sheets_by_size=_group_sheets_by_size(packed),
                 prices=price_map,
             )
+
+    if only_paper_key:
+        return plans
 
     # 2. Phương án Kết hợp tối ưu tự do cả 4 khổ
     candidates: list[list[SheetPlan]] = []
@@ -2481,6 +2390,7 @@ def _compute_uniform_all_plans(
     items: list[PhotoItem],
     spacing_pairs: list[tuple[float, float]],
     price_map: dict[str, int],
+    only_paper_key: str | None = None,
 ) -> dict[str, OptionSummary]:
     """
     Fast-path O(N) quy hoạch động (chạy < 1 ms cho cả 500 tấm!) khi toàn bộ `items` có cùng kích thước
@@ -2490,17 +2400,18 @@ def _compute_uniform_all_plans(
     n_total = len(items)
     base = items[0]
     ordered_pairs = sorted(spacing_pairs, key=lambda pair: (min(pair), sum(pair)), reverse=True)
+    target_specs = (PAPER_BY_KEY[only_paper_key],) if only_paper_key else PAPER_SPECS
 
     caps_by_level: list[tuple[float, float, dict[str, int]]] = []
     for m_cm, g_cm in ordered_pairs:
         m_px, g_px = max(0, cm_to_px(m_cm)), max(0, cm_to_px(g_cm))
-        caps = {spec.key: _uniform_sheet_capacity(base, spec.key, m_px, g_px) for spec in PAPER_SPECS}
+        caps = {spec.key: _uniform_sheet_capacity(base, spec.key, m_px, g_px) for spec in target_specs}
         caps_by_level.append((m_cm, g_cm, caps))
 
     final_plans: dict[str, OptionSummary] = {}
 
-    # 1. 5 phương án thuần 1 khổ giấy
-    for spec in PAPER_SPECS:
+    # 1. Phương án thuần 1 khổ giấy (chỉ 1 khổ nếu only_paper_key được chỉ định)
+    for spec in target_specs:
         mode_key = f"all-{spec.key}"
         if not base.fits_paper(spec.key):
             final_plans[mode_key] = OptionSummary(
@@ -2540,6 +2451,9 @@ def _compute_uniform_all_plans(
             sheets_by_size=_group_sheets_by_size(sheets),
             prices=price_map,
         )
+
+    if only_paper_key:
+        return final_plans
 
     # 2. Phương án hybrid tối ưu toàn cục qua 1D Unbounded Knapsack DP (cả 5 khổ & mọi mức lề)
     sheet_actions: list[tuple[str, int, int, float, float]] = []
@@ -2618,20 +2532,25 @@ def compute_all_plans(
     margin_cm: float | None = None,
     gap_cm: float | None = None,
     spacing_levels_cm: list[float] | None = None,
+    target_mode: str | None = None,
 ) -> dict[str, OptionSummary]:
     """
-    Tính 6 phương án ghép tối ưu:
-    - Tự động kích hoạt fast-path O(N) (< 1 ms!) khi toàn bộ `items` có cùng kích thước vật lý
-      (clone 1 tấm thành nhiều tấm hoặc thư mục ảnh thẻ cùng cỡ).
+    Tính các phương án ghép tối ưu:
+    - Nếu `target_mode` là 1 khổ cụ thể (`all-9x12.7`..`all-15x21`): chỉ tính ĐÚNG khổ đó (bỏ qua 4 khổ còn lại & hybrid).
+    - Tự động kích hoạt fast-path O(N) (< 1 ms!) khi toàn bộ `items` có cùng kích thước vật lý.
     - Nếu `spacing_levels_cm` được truyền (chế độ tự co giãn mặc định 0.20 -> 0.05cm):
       mỗi phương án tự tìm mức lề/khe rộng nhất đạt chi phí thấp nhất & ít tờ nhất,
       sau đó từng tờ còn dư chỗ tự nới rộng lề/khe tối đa và gom block lưới thẳng gọn gàng.
-    - Nếu dùng `margin_cm`/`gap_cm` hoặc `margin_px`/`gap_px` cố định:
-      giữ nguyên mức lề/khe đó và vẫn tối ưu bố cục block lưới thẳng trên từng tờ.
     """
     price_map = dict(DEFAULT_PRICES)
     if prices:
         price_map.update(prices)
+
+    only_paper_key: str | None = None
+    if target_mode:
+        canonical = MODE_ALIASES.get(target_mode, target_mode)
+        if canonical.startswith("all-") and canonical[4:] in PAPER_BY_KEY:
+            only_paper_key = canonical[4:]
 
     if spacing_levels_cm:
         ordered_levels = sorted({round(max(0.0, v), 2) for v in spacing_levels_cm}, reverse=True)
@@ -2651,14 +2570,18 @@ def compute_all_plans(
 
     # Fast-path O(N) cho toàn bộ trường hợp ảnh đồng kích thước (nhanh gấp >1000 lần với 18–500 tấm clone!)
     if items and len({(min(it.w_px, it.h_px), max(it.w_px, it.h_px)) for it in items}) == 1:
-        return _compute_uniform_all_plans(items, spacing_pairs, price_map)
+        return _compute_uniform_all_plans(items, spacing_pairs, price_map, only_paper_key=only_paper_key)
 
     plans_by_level = [
-        _compute_plans_fixed_spacing(items, m_cm, g_cm, price_map)
+        _compute_plans_fixed_spacing(items, m_cm, g_cm, price_map, only_paper_key=only_paper_key)
         for m_cm, g_cm in spacing_pairs
     ]
 
-    all_mode_keys = ("all-9x12.7", "all-10x15", "all-11x15", "all-12.7x18", "all-15x21", "hybrid")
+    all_mode_keys = (
+        (f"all-{only_paper_key}",)
+        if only_paper_key
+        else ("all-9x12.7", "all-10x15", "all-11x15", "all-12.7x18", "all-15x21", "hybrid")
+    )
     final_plans: dict[str, OptionSummary] = {}
 
     for mode_key in all_mode_keys:
@@ -2676,7 +2599,6 @@ def compute_all_plans(
         ]
 
         # Bước 2: Nới rộng lề từng tờ còn dư chỗ & gom block lưới thẳng cho các ứng viên tốt nhất
-        # (chỉ cần tinh chỉnh ứng viên có lề rộng nhất và ứng viên kế cận nếu khác bố cục tờ)
         refined_candidates: list[list[SheetPlan]] = []
         seen_sig: set[tuple[tuple[str, tuple[int, ...]], ...]] = set()
         for opt in top_opts:
@@ -2705,6 +2627,9 @@ def compute_all_plans(
             sheets_by_size=_group_sheets_by_size(best_sheets),
             prices=price_map,
         )
+
+    if only_paper_key:
+        return final_plans
 
     # Đảm bảo phương án hybrid luôn ít nhất bằng hoặc tốt hơn mọi phương án thuần theo đúng thứ tự ưu tiên
     hybrid_candidates = [final_plans["hybrid"].all_sheets]
@@ -2815,15 +2740,7 @@ def render_and_save_plan(
                 work = get_placed_tile(p.item.path, p.rotated, p.w, p.h)
                 canvas.paste(work, (p.x + dx, p.y + dy))
 
-            canvas.save(
-                out_path,
-                format="JPEG",
-                quality=quality,
-                subsampling=0,
-                progressive=False,
-                dpi=(DPI, DPI),
-                icc_profile=SRGB_ICC_BYTES,
-            )
+            save_jpeg_srgb(canvas, out_path, dpi=(DPI, DPI), quality=quality)
             paths.append(out_path)
         return paths
 
@@ -3170,6 +3087,11 @@ def add_common_cli_args(parser: argparse.ArgumentParser) -> None:
         help="Bỏ qua thẻ `<số>tam` trong tên file và coi mỗi file là đúng 1 tấm",
     )
     parser.add_argument("--json", action="store_true", help="In kết quả phân tích dạng JSON (dùng với --mode plan)")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="In thêm bảng so sánh phương án khi chạy chế độ xuất file",
+    )
 
 
 def prices_from_args(args: argparse.Namespace) -> dict[str, int]:
@@ -3280,11 +3202,13 @@ def main() -> None:
         sys.exit(0)
 
     prices = prices_from_args(args)
+    plan_target = None if args.mode in ("plan", "auto", "hybrid") else args.mode
     if spacing_levels is not None:
         plans = compute_all_plans(
             items,
             prices=prices,
             spacing_levels_cm=spacing_levels,
+            target_mode=plan_target,
         )
     else:
         plans = compute_all_plans(
@@ -3292,6 +3216,7 @@ def main() -> None:
             prices=prices,
             margin_cm=report_margin_cm,
             gap_cm=report_gap_cm,
+            target_mode=plan_target,
         )
 
     if args.mode == "plan":
@@ -3324,18 +3249,27 @@ def main() -> None:
         )
         sys.exit(1)
 
-    print_plan_report(
-        input_path,
-        items,
-        plans,
-        report_margin_cm,
-        report_gap_cm,
-        entries=entries,
-        spacing_levels_cm=spacing_levels,
-    )
+    if args.verbose and plan_target is None:
+        print_plan_report(
+            input_path,
+            items,
+            plans,
+            report_margin_cm,
+            report_gap_cm,
+            entries=entries,
+            spacing_levels_cm=spacing_levels,
+        )
+    else:
+        seen_warns = [it for it in items if it.warning]
+        if seen_warns:
+            print("[CẢNH BÁO KÍCH THƯỚC / DPI]:")
+            for it in seen_warns:
+                print(f"  - {it.rel_path}: {it.warning}")
+
     print(
-        f"\nĐang xuất file theo phương án đã chọn: {chosen.label} "
-        f"(lề/khe: {chosen.spacing_label}, JPEG quality={args.quality}, {DPI} DPI, sRGB)..."
+        f"Xuất phương án: {chosen.label} ({format_sheet_breakdown(chosen)}) | "
+        f"{len(items)} tấm | lề/khe: {chosen.spacing_label} | "
+        f"{DPI} DPI sRGB | Baseline JPEG quality={args.quality} 4:4:4"
     )
 
     saved_by_size, color_warns = render_and_save_plan(

@@ -15,6 +15,7 @@ Quy chuẩn áp dụng thống nhất:
 
 from __future__ import annotations
 
+import functools
 import io
 import os
 from pathlib import Path
@@ -81,14 +82,8 @@ def is_pipeline_srgb_icc(icc_bytes: bytes | None) -> bool:
     return icc_bytes[:24] == SRGB_ICC_BYTES[:24] and icc_bytes[36:] == SRGB_ICC_BYTES[36:]
 
 
-def is_standard_srgb_icc(icc_bytes: bytes | None) -> bool:
-    """
-    Kiểm tra nhanh xem ICC profile có phải sRGB chuẩn hay không (bao gồm cả ICC của pipeline,
-    Apple ColorSync sRGB, Windows/IEC 61966-2.1 sRGB, máy ảnh / Nano Banana sRGB).
-    Dùng để bỏ qua bước `profileToProfile` dư thừa khi ảnh đầu vào đã là RGB sRGB.
-    """
-    if not icc_bytes:
-        return False
+@functools.lru_cache(maxsize=64)
+def _is_standard_srgb_icc_cached(icc_bytes: bytes) -> bool:
     if is_pipeline_srgb_icc(icc_bytes):
         return True
     # Header ICC chuẩn có chữ ký không gian màu ở offset [16:20] là b"RGB "
@@ -102,6 +97,17 @@ def is_standard_srgb_icc(icc_bytes: bytes | None) -> bool:
     except Exception:
         return False
     return False
+
+
+def is_standard_srgb_icc(icc_bytes: bytes | None) -> bool:
+    """
+    Kiểm tra nhanh xem ICC profile có phải sRGB chuẩn hay không (bao gồm cả ICC của pipeline,
+    Apple ColorSync sRGB, Windows/IEC 61966-2.1 sRGB, máy ảnh / Nano Banana sRGB).
+    Có LRU cache theo bytes để tránh parse ICC lặp lại trên folder nhiều ảnh cùng máy ảnh.
+    """
+    if not icc_bytes:
+        return False
+    return _is_standard_srgb_icc_cached(bytes(icc_bytes))
 
 
 def describe_icc_profile(icc_bytes: bytes | None) -> str:

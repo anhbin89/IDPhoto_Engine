@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -24,7 +25,16 @@ _LIB_DIR = _SCRIPT_DIR.parents[2] / "lib"
 if str(_LIB_DIR) not in sys.path:
     sys.path.insert(0, str(_LIB_DIR))
 
-from image_io import cleanup_staging_dir, ensure_venv, init_image_backends, load_image_srgb  # noqa: E402
+from image_io import (  # noqa: E402
+    cleanup_staging_dir,
+    ensure_venv,
+    init_image_backends,
+    load_image_srgb,
+    pad_sides_smooth,
+    pad_top_smooth,
+    resolve_non_overwriting_path,
+    strip_is_uniform_backdrop,
+)
 
 ensure_venv(__file__, project_root=_SCRIPT_DIR.parents[3])
 init_image_backends()
@@ -34,64 +44,6 @@ from PIL import Image  # noqa: E402
 from color_srgb import save_jpeg_srgb  # noqa: E402
 
 DEFAULT_RET_MAX_EDGE = 2400  # Keep Nano Banana native output as-is; only cap if larger than 2400px
-
-
-def _strip_is_uniform_backdrop(strip: np.ndarray, ref_color: np.ndarray) -> bool:
-    if strip.size == 0:
-        return False
-    arr = strip.astype(np.float32)
-    std_max = float(np.max(np.std(arr, axis=(0, 1))))
-    diff = np.linalg.norm(arr - ref_color[None, None, :], axis=2)
-    p98_diff = float(np.percentile(diff, 98))
-    return std_max <= 18.0 and p98_diff <= 32.0
-
-
-def _pad_top_smooth(img: Image.Image, pad_top: int) -> Image.Image:
-    arr = np.asarray(img, dtype=np.uint8)
-    h, w, _ = arr.shape
-    sample_h = max(4, min(16, h // 40))
-    top_profile = arr[:sample_h, :, :].mean(axis=0, dtype=np.float32)
-    kernel = max(5, min(31, (w // 40) | 1))
-    pad_k = kernel // 2
-    padded_prof = np.pad(top_profile, ((pad_k, pad_k), (0, 0)), mode="edge")
-    cumsum = np.cumsum(np.vstack([np.zeros((1, 3), dtype=np.float32), padded_prof]), axis=0)
-    smooth_prof = (cumsum[kernel:] - cumsum[:-kernel]) / float(kernel)
-
-    mean_color = smooth_prof.mean(axis=0, keepdims=True)
-    t = np.linspace(0.0, 1.0, pad_top, dtype=np.float32)[:, None, None]
-    top_pad = (1.0 - t) * mean_color[None, :, :] + t * smooth_prof[None, :, :]
-    top_pad_u8 = np.clip(np.rint(top_pad), 0, 255).astype(np.uint8)
-    return Image.fromarray(np.vstack([top_pad_u8, arr]), mode="RGB")
-
-
-def _pad_sides_smooth(img: Image.Image, pad_left: int, pad_right: int) -> Image.Image:
-    arr = np.asarray(img, dtype=np.uint8)
-    h, w, _ = arr.shape
-    sample_w = max(4, min(16, w // 40))
-
-    def build_side(edge_strip: np.ndarray, pad_w: int, is_left: bool) -> np.ndarray:
-        prof = edge_strip.mean(axis=1, dtype=np.float32)
-        kernel = max(5, min(31, (h // 40) | 1))
-        pad_k = kernel // 2
-        padded_prof = np.pad(prof, ((pad_k, pad_k), (0, 0)), mode="edge")
-        cumsum = np.cumsum(np.vstack([np.zeros((1, 3), dtype=np.float32), padded_prof]), axis=0)
-        smooth_prof = (cumsum[kernel:] - cumsum[:-kernel]) / float(kernel)
-        mean_color = smooth_prof.mean(axis=0, keepdims=True)
-        t = (
-            np.linspace(0.0, 1.0, pad_w, dtype=np.float32)[None, :, None]
-            if is_left
-            else np.linspace(1.0, 0.0, pad_w, dtype=np.float32)[None, :, None]
-        )
-        pad_block = (1.0 - t) * mean_color[:, None, :] + t * smooth_prof[:, None, :]
-        return np.clip(np.rint(pad_block), 0, 255).astype(np.uint8)
-
-    parts = []
-    if pad_left > 0:
-        parts.append(build_side(arr[:, :sample_w, :], pad_left, is_left=True))
-    parts.append(arr)
-    if pad_right > 0:
-        parts.append(build_side(arr[:, w - sample_w :, :], pad_right, is_left=False))
-    return Image.fromarray(np.hstack(parts), mode="RGB")
 
 
 def finalize_native_no_crop(
@@ -126,8 +78,8 @@ def finalize_native_no_crop(
                 top_strip = arr[:edge_px, :, :]
                 needed_h = round(cur_w / target_ratio)
                 pad_top = max(0, needed_h - cur_h)
-                if pad_top > 0 and _strip_is_uniform_backdrop(top_strip, ref_color):
-                    img = _pad_top_smooth(img, pad_top)
+                if pad_top > 0 and strip_is_uniform_backdrop(top_strip, ref_color):
+                    img = pad_top_smooth(img, pad_top)
                     action = "native_padded_top_no_crop"
                 else:
                     action = "native_preserved_ai_aspect"
@@ -142,12 +94,12 @@ def finalize_native_no_crop(
                 pad_total = max(0, needed_w - cur_w)
                 if (
                     pad_total > 0
-                    and _strip_is_uniform_backdrop(left_strip, ref_color)
-                    and _strip_is_uniform_backdrop(right_strip, ref_color)
+                    and strip_is_uniform_backdrop(left_strip, ref_color)
+                    and strip_is_uniform_backdrop(right_strip, ref_color)
                 ):
                     pad_left = pad_total // 2
                     pad_right = pad_total - pad_left
-                    img = _pad_sides_smooth(img, pad_left, pad_right)
+                    img = pad_sides_smooth(img, pad_left, pad_right)
                     action = "native_padded_sides_no_crop"
                 else:
                     action = "native_preserved_ai_aspect"
@@ -167,18 +119,6 @@ def finalize_native_no_crop(
         action = f"{action}_capped_{max_edge}px"
 
     return img, action, drift_pct, warn
-
-
-def _resolve_non_overwriting_path(target_path: Path) -> Path:
-    """Return `target_path` if free, otherwise append `_2`, `_3`, ... before suffix."""
-    if not target_path.exists():
-        return target_path
-    idx = 2
-    while True:
-        candidate = target_path.with_name(f"{target_path.stem}_{idx}{target_path.suffix}")
-        if not candidate.exists():
-            return candidate
-        idx += 1
 
 
 def main() -> None:
@@ -227,6 +167,11 @@ def main() -> None:
         default=False,
         help="Overwrite target-output if it already exists (default: auto-version _2, _3...).",
     )
+    parser.add_argument(
+        "--preview-copy",
+        default=None,
+        help="Optional path to copy the saved output for inline artifact preview (avoids extra cp command).",
+    )
     args = parser.parse_args()
     project_root = _SCRIPT_DIR.parents[3]
 
@@ -250,7 +195,7 @@ def main() -> None:
 
     ai_path = Path(args.ai_image).expanduser().resolve()
     requested_out_path = Path(args.target_output).expanduser().resolve()
-    out_path = requested_out_path if args.overwrite else _resolve_non_overwriting_path(requested_out_path)
+    out_path = requested_out_path if args.overwrite else resolve_non_overwriting_path(requested_out_path)
 
     img, icc_warn = load_image_srgb(ai_path)
     if icc_warn:
@@ -264,6 +209,12 @@ def main() -> None:
         print(f"[CẢNH BÁO] {frame_warn}", file=sys.stderr)
 
     save_jpeg_srgb(img, out_path, dpi=(args.dpi, args.dpi), quality=args.quality)
+    preview_copy_path: str | None = None
+    if args.preview_copy:
+        pv_path = Path(args.preview_copy).expanduser().resolve()
+        pv_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(out_path, pv_path)
+        preview_copy_path = str(pv_path)
     cleaned_staging: list[str] = []
     if args.cleanup_staging is not None:
         target = None if args.cleanup_staging == "__ALL__" else args.cleanup_staging
@@ -286,6 +237,8 @@ def main() -> None:
         "file_size_kb": round(out_path.stat().st_size / 1024.0, 1),
         "elapsed_ms": elapsed_ms,
     }
+    if preview_copy_path:
+        result["preview_copy_path"] = preview_copy_path
     if cleaned_staging:
         result["cleaned_staging"] = cleaned_staging
     if warnings:

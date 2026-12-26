@@ -24,6 +24,7 @@ import json
 import shutil
 import sys
 import time
+from collections import defaultdict
 from pathlib import Path
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
@@ -37,6 +38,7 @@ from image_io import (  # noqa: E402
     ensure_venv,
     init_image_backends,
     load_image_raw_with_meta,
+    plan_directory_outputs,
     prune_stale_staging,
     valid_dpi,
 )
@@ -51,6 +53,7 @@ from color_srgb import (  # noqa: E402
     describe_icc_profile,
     extract_icc_profile,
     is_standard_srgb_icc,
+    normalize_bit_depth,
     save_jpeg_srgb,
 )
 
@@ -59,12 +62,24 @@ JPEG_FAST_EXTS = {".jpg", ".jpeg", ".jfif"}
 DEFAULT_AI_MAX_EDGE = 2048  # Optimal native resolution ceiling for Nano Banana
 
 
-def compute_target_output(input_root: Path, file_path: Path) -> Path:
+def _build_output_map(input_root: Path, images: list[Path]) -> dict[Path, Path]:
+    """Lập bản đồ đường dẫn đầu ra, tránh đụng tên khi cùng thư mục có file trùng stem khác đuôi."""
     if input_root.is_file():
-        return file_path.parent / f"{file_path.stem}_retouch.jpg"
+        p = images[0]
+        return {p: p.parent / f"{p.stem}_retouch.jpg"}
+
     out_folder = input_root.parent / f"{input_root.name}_retouch"
-    rel = file_path.relative_to(input_root)
-    return out_folder / rel.parent / f"{file_path.stem}_retouch.jpg"
+    by_dir: dict[Path, list[Path]] = defaultdict(list)
+    for p in images:
+        by_dir[p.parent].append(p)
+
+    out_map: dict[Path, Path] = {}
+    for parent_dir, group in by_dir.items():
+        rel_dir = parent_dir.relative_to(input_root)
+        for src_path, planned_name in plan_directory_outputs(group):
+            planned_stem = Path(planned_name).stem
+            out_map[src_path] = out_folder / rel_dir / f"{planned_stem}_retouch.jpg"
+    return out_map
 
 
 def try_inspect_fast_bypass_jpeg(
@@ -135,6 +150,7 @@ def main() -> None:
     staged_dir.mkdir(parents=True, exist_ok=True)
 
     images = collect_images_recursive(input_path)
+    target_map = _build_output_map(input_path, images)
     entries = []
     warnings = []
 
@@ -142,7 +158,7 @@ def main() -> None:
         file_size = img_path.stat().st_size
         staged_name = f"{idx:03d}_{img_path.stem}_srgb.jpg"
         staged_path = staged_dir / staged_name
-        target_output = compute_target_output(input_path, img_path)
+        target_output = target_map[img_path]
 
         can_bypass, orig_size, dpi, prof_desc = try_inspect_fast_bypass_jpeg(img_path, file_size)
         if can_bypass:
@@ -167,24 +183,35 @@ def main() -> None:
             )
             continue
 
-        # Decode + EXIF transpose
-        raw_img, icc_bytes, dpi, _ = load_image_raw_with_meta(img_path)
+        # Decode + EXIF transpose (skip EXIF re-serialization)
+        raw_img, icc_bytes, dpi, _ = load_image_raw_with_meta(img_path, include_exif=False)
         orig_w, orig_h = raw_img.size
         src_profile = describe_icc_profile(icc_bytes)
 
-        # Resize FIRST if file > 2MB and exceeds Nano Banana optimal max_edge (10x faster ICC transform!)
-        working_img = raw_img
+        # Normalize bit depth first; for CMYK/LAB/RGBA/LA convert to sRGB RGB BEFORE resizing
+        # to avoid premultiplication fringes or unsupported-mode resize errors.
+        working_img = normalize_bit_depth(raw_img)
+        need_resize = file_size > TWO_MB_BYTES and args.max_edge > 0 and max(orig_w, orig_h) > args.max_edge
+        warn: str | None = None
         resized_for_ai = False
-        long_edge = max(orig_w, orig_h)
-        if file_size > TWO_MB_BYTES and args.max_edge > 0 and long_edge > args.max_edge:
-            scale = args.max_edge / float(long_edge)
-            new_w = max(1, round(orig_w * scale))
-            new_h = max(1, round(orig_h * scale))
-            working_img = raw_img.resize((new_w, new_h), Image.Resampling.LANCZOS)
-            resized_for_ai = True
 
-        # Convert to sRGB (skips profileToProfile automatically if already standard sRGB or untagged RGB!)
-        srgb_img, warn = convert_to_srgb_rgb(working_img, icc_bytes=icc_bytes, alpha_bg_color=WHITE)
+        if working_img.mode in ("CMYK", "LAB", "RGBA", "LA"):
+            srgb_img, warn = convert_to_srgb_rgb(working_img, icc_bytes=icc_bytes, alpha_bg_color=WHITE)
+            if need_resize:
+                scale = args.max_edge / float(max(orig_w, orig_h))
+                new_w = max(1, round(orig_w * scale))
+                new_h = max(1, round(orig_h * scale))
+                srgb_img = srgb_img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+                resized_for_ai = True
+        else:
+            if need_resize:
+                scale = args.max_edge / float(max(orig_w, orig_h))
+                new_w = max(1, round(orig_w * scale))
+                new_h = max(1, round(orig_h * scale))
+                working_img = working_img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+                resized_for_ai = True
+            srgb_img, warn = convert_to_srgb_rgb(working_img, icc_bytes=icc_bytes, alpha_bg_color=WHITE)
+
         if warn:
             msg = f"{img_path.name}: {warn}"
             warnings.append(msg)

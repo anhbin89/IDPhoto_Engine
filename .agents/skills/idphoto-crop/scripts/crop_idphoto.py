@@ -38,6 +38,7 @@ import shutil
 import sys
 import tempfile
 import time
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -52,6 +53,10 @@ from image_io import (  # noqa: E402
     ensure_venv,
     init_image_backends,
     load_image_srgb,
+    pad_borders_smooth,
+    plan_directory_outputs,
+    resolve_non_overwriting_path,
+    resolve_sibling_output_dir,
 )
 
 ensure_venv(__file__, project_root=_SCRIPT_DIR.parents[3])
@@ -95,6 +100,7 @@ SIZE_ALIASES: Dict[str, str] = {
 
 US_VISA_MAX_BYTES = 238_000  # Safe margin under DS-160 / DV 240 KB limit (both SI 240kB & IEC 240KiB)
 CROP_CACHE_DIR = Path(tempfile.gettempdir()) / "idphoto_engine_crop_cache"
+YUNET_MODEL_PATH = _SCRIPT_DIR.parent / "models" / "face_detection_yunet_2023mar.onnx"
 
 
 def _compute_crop_cache_key(
@@ -102,14 +108,13 @@ def _compute_crop_cache_key(
     size_label: str,
     dpi: int,
     variant_id: int,
-    no_pure_white: bool,
     allow_pad: bool,
 ) -> str:
     st = img_path.stat()
     script_mtime = Path(__file__).stat().st_mtime_ns
     raw = (
         f"{img_path}|{st.st_mtime_ns}|{st.st_size}|{script_mtime}|"
-        f"{size_label}|{dpi}|v{variant_id}|npw={int(no_pure_white)}|pad={int(allow_pad)}"
+        f"{size_label}|{dpi}|v{variant_id}|pad={int(allow_pad)}"
     )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
 
@@ -144,6 +149,33 @@ class PortraitLandmarks:
     backdrop_rgb: Tuple[int, int, int]
     backdrop_uniform: bool
     backdrop_is_white: bool
+    detector_used: str = "haar"
+
+
+_YUNET_LOADED = False
+_YUNET_DETECTOR = None
+
+
+def _get_yunet_detector():
+    """Lazily load OpenCV YuNet face+landmark detector (`face_detection_yunet_2023mar.onnx`)."""
+    global _YUNET_LOADED, _YUNET_DETECTOR
+    if _YUNET_LOADED:
+        return _YUNET_DETECTOR
+    _YUNET_LOADED = True
+    if not hasattr(cv2, "FaceDetectorYN") or not YUNET_MODEL_PATH.is_file():
+        return None
+    try:
+        _YUNET_DETECTOR = cv2.FaceDetectorYN.create(
+            str(YUNET_MODEL_PATH),
+            "",
+            (320, 320),
+            score_threshold=0.55,
+            nms_threshold=0.3,
+            top_k=5000,
+        )
+    except Exception:
+        _YUNET_DETECTOR = None
+    return _YUNET_DETECTOR
 
 
 def _load_cascade(filename: str) -> Optional[cv2.CascadeClassifier]:
@@ -333,10 +365,12 @@ def analyze_backdrop(rgb: np.ndarray) -> Tuple[Tuple[int, int, int], bool, bool]
 
 def detect_portrait_landmarks(img: Image.Image) -> PortraitLandmarks:
     """
-    Fast local OpenCV portrait detector (< 60ms):
-    - Finds frontal face + paired eyes (and exact roll angle).
-    - Uses LAB ΔE foreground segmentation against upper-corner studio backdrop to measure exact
-      hair crown (`head_top`), ear-to-ear head width (`head_w_norm`), and refined `chin_y`.
+    Fast local portrait detector (< 60ms):
+    - Primary: OpenCV YuNet (`FaceDetectorYN`) for accurate face box, paired eye landmarks,
+      exact roll angle, and mouth-eye chin projection (handles eyeglasses & slight tilts cleanly).
+    - Fallback: Haar cascades if YuNet is unavailable or detects 0 faces.
+    - Foreground mask in CIELAB (tighter white threshold for silver/light hair on #ffffff)
+      refines exact hair crown (`head_top`) and ear-to-ear head width (`head_w_norm`).
     """
     rgb = np.asarray(img, dtype=np.uint8)
     h, w = rgb.shape[:2]
@@ -346,151 +380,203 @@ def detect_portrait_landmarks(img: Image.Image) -> PortraitLandmarks:
     scale = 800.0 / max_side if max_side > 800 else 1.0
     sw, sh = max(16, round(w * scale)), max(16, round(h * scale))
     small_rgb = cv2.resize(rgb, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else rgb
-    gray = cv2.cvtColor(small_rgb, cv2.COLOR_RGB2GRAY)
-    gray_eq = cv2.equalizeHist(gray)
-
-    # 1. Detect primary frontal face
-    min_face = max(36, round(min(sh, sw) * 0.12))
-    faces = []
-    for clf in (_FACE_CLF_ALT2, _FACE_CLF_DEFAULT):
-        if clf is None:
-            continue
-        det = clf.detectMultiScale(gray_eq, scaleFactor=1.08, minNeighbors=5, minSize=(min_face, min_face))
-        if len(det) > 0:
-            faces = list(det)
-            break
 
     # Foreground mask against studio backdrop (in CIELAB)
     lab_small = cv2.cvtColor(small_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
     ref_lab = cv2.cvtColor(np.uint8([[list(bg_rgb)]]), cv2.COLOR_RGB2LAB).astype(np.float32)[0, 0]
     delta_e = np.linalg.norm(lab_small - ref_lab[None, None, :], axis=2)
-    fg_mask = (delta_e > (10.5 if bg_uniform else 16.0)).astype(np.uint8)
+    if bg_is_white:
+        # Lower ΔE threshold + OpenCV L channel check (0..255) preserves silver/light hair on #ffffff
+        fg_mask = ((delta_e > 7.5) | (lab_small[:, :, 0] < 244.0)).astype(np.uint8)
+    else:
+        fg_mask = (delta_e > (10.5 if bg_uniform else 16.0)).astype(np.uint8)
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_OPEN, k)
     fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_CLOSE, k)
 
-    if not faces:
-        # Fallback: estimate head from foreground silhouette if uniform backdrop, else centered default
-        if bg_uniform and np.count_nonzero(fg_mask) > 0.05 * sw * sh:
-            ys, xs = np.where(fg_mask > 0)
-            top_y = int(np.min(ys))
-            # Estimate head span from upper portion of silhouette
-            est_head_h = max(int(sh * 0.28), min(int(sh * 0.50), int((sh - top_y) * 0.48)))
-            chin_y_s = min(sh - 1, top_y + est_head_h)
-            head_band = fg_mask[top_y : min(sh, top_y + int(est_head_h * 0.85)), :]
-            _, hxs = np.where(head_band > 0)
-            if len(hxs) > 20:
-                hl = float(np.percentile(hxs, 3))
-                hr = float(np.percentile(hxs, 97))
-                cx_s = 0.5 * (hl + hr)
-                hw_s = max(est_head_h * 0.65, hr - hl)
-            else:
-                cx_s = sw * 0.5
-                hw_s = est_head_h * 0.76
+    detector_used = "yunet"
+    fx = fy = fw = fh = 0.0
+    eye_y_s = center_x_s = chin_y_s = 0.0
+    left_eye_pt: Optional[Tuple[float, float]] = None
+    right_eye_pt: Optional[Tuple[float, float]] = None
+    roll_deg = 0.0
+    eyes_count = 0
+    face_found = False
+
+    # 1A. Primary detector: YuNet (face box + 5 keypoints: eyes, nose, mouth corners)
+    yunet = _get_yunet_detector()
+    if yunet is not None:
+        try:
+            small_bgr = cv2.cvtColor(small_rgb, cv2.COLOR_RGB2BGR)
+            yunet.setInputSize((sw, sh))
+            _, y_faces = yunet.detect(small_bgr)
+        except Exception:
+            y_faces = None
+
+        if y_faces is not None and len(y_faces) > 0:
+            best_y = max(
+                y_faces,
+                key=lambda d: (
+                    max(1.0, float(d[2]) * float(d[3]))
+                    * float(d[14])
+                    * (1.0 - 0.35 * abs(((float(d[0]) + 0.5 * float(d[2])) / sw) - 0.5))
+                ),
+            )
+            fx, fy, fw, fh = [float(v) for v in best_y[:4]]
+            e1 = (float(best_y[4]), float(best_y[5]))
+            e2 = (float(best_y[6]), float(best_y[7]))
+            le_xy, re_xy = (e1, e2) if e1[0] <= e2[0] else (e2, e1)
+            nose_x = float(best_y[8])
+            lm_y = float(best_y[11])
+            rm_y = float(best_y[13])
+
+            left_eye_pt = (le_xy[0] / sw, le_xy[1] / sh)
+            right_eye_pt = (re_xy[0] / sw, re_xy[1] / sh)
+            eye_y_s = 0.5 * (le_xy[1] + re_xy[1])
+            mid_eye_x = 0.5 * (le_xy[0] + re_xy[0])
+            center_x_s = 0.75 * mid_eye_x + 0.25 * nose_x
+            ang = math.degrees(math.atan2(re_xy[1] - le_xy[1], re_xy[0] - le_xy[0]))
+            roll_deg = round(ang, 2) if 0.35 <= abs(ang) <= 12.0 else 0.0
+            eyes_count = 2
+
+            mouth_y = 0.5 * (lm_y + rm_y)
+            chin_proj = mouth_y + 0.85 * max(4.0, mouth_y - eye_y_s)
+            chin_raw = 0.65 * (fy + fh) + 0.35 * chin_proj
+            chin_y_s = min(float(sh - 1), max(fy + 0.94 * fh, min(fy + 1.12 * fh, chin_raw)))
+            face_found = True
+
+    # 1B. Fallback detector: Haar cascades
+    if not face_found:
+        detector_used = "haar"
+        gray = cv2.cvtColor(small_rgb, cv2.COLOR_RGB2GRAY)
+        gray_eq = cv2.equalizeHist(gray)
+
+        min_face = max(36, round(min(sh, sw) * 0.12))
+        faces = []
+        for clf in (_FACE_CLF_ALT2, _FACE_CLF_DEFAULT):
+            if clf is None:
+                continue
+            det = clf.detectMultiScale(gray_eq, scaleFactor=1.08, minNeighbors=5, minSize=(min_face, min_face))
+            if len(det) > 0:
+                faces = list(det)
+                break
+
+        if not faces:
+            if bg_uniform and np.count_nonzero(fg_mask) > 0.05 * sw * sh:
+                ys, xs = np.where(fg_mask > 0)
+                top_y = int(np.min(ys))
+                est_head_h = max(int(sh * 0.28), min(int(sh * 0.50), int((sh - top_y) * 0.48)))
+                chin_y_f = min(sh - 1, top_y + est_head_h)
+                head_band = fg_mask[top_y : min(sh, top_y + int(est_head_h * 0.85)), :]
+                _, hxs = np.where(head_band > 0)
+                if len(hxs) > 20:
+                    hl = float(np.percentile(hxs, 3))
+                    hr = float(np.percentile(hxs, 97))
+                    cx_s = 0.5 * (hl + hr)
+                    hw_s = max(est_head_h * 0.65, hr - hl)
+                else:
+                    cx_s = sw * 0.5
+                    hw_s = est_head_h * 0.76
+                return PortraitLandmarks(
+                    face_detected=False,
+                    eyes_detected=0,
+                    center_x=cx_s / sw,
+                    head_top=top_y / sh,
+                    chin_y=chin_y_f / sh,
+                    eye_y=(top_y + 0.48 * est_head_h) / sh,
+                    head_w_norm=hw_s / sw,
+                    left_eye=None,
+                    right_eye=None,
+                    roll_deg=0.0,
+                    backdrop_rgb=bg_rgb,
+                    backdrop_uniform=bg_uniform,
+                    backdrop_is_white=bg_is_white,
+                    detector_used="silhouette_fallback",
+                )
+
             return PortraitLandmarks(
                 face_detected=False,
                 eyes_detected=0,
-                center_x=cx_s / sw,
-                head_top=top_y / sh,
-                chin_y=chin_y_s / sh,
-                eye_y=(top_y + 0.48 * est_head_h) / sh,
-                head_w_norm=hw_s / sw,
+                center_x=0.50,
+                head_top=0.14,
+                chin_y=0.58,
+                eye_y=0.35,
+                head_w_norm=0.36,
                 left_eye=None,
                 right_eye=None,
                 roll_deg=0.0,
                 backdrop_rgb=bg_rgb,
                 backdrop_uniform=bg_uniform,
                 backdrop_is_white=bg_is_white,
+                detector_used="center_fallback",
             )
 
-        return PortraitLandmarks(
-            face_detected=False,
-            eyes_detected=0,
-            center_x=0.50,
-            head_top=0.14,
-            chin_y=0.58,
-            eye_y=0.35,
-            head_w_norm=0.36,
-            left_eye=None,
-            right_eye=None,
-            roll_deg=0.0,
-            backdrop_rgb=bg_rgb,
-            backdrop_uniform=bg_uniform,
-            backdrop_is_white=bg_is_white,
+        best = max(
+            faces,
+            key=lambda b: (b[2] * b[3]) * (1.0 - 0.35 * abs(((b[0] + b[2] * 0.5) / sw) - 0.5)),
         )
+        fx, fy, fw, fh = [float(v) for v in best]
+        face_cx = fx + 0.5 * fw
 
-    # Pick largest face near horizontal center
-    best = max(
-        faces,
-        key=lambda b: (b[2] * b[3]) * (1.0 - 0.35 * abs(((b[0] + b[2] * 0.5) / sw) - 0.5)),
-    )
-    fx, fy, fw, fh = [float(v) for v in best]
-    face_cx = fx + 0.5 * fw
+        eye_y1 = max(0, int(round(fy + 0.14 * fh)))
+        eye_y2 = min(sh, int(round(fy + 0.56 * fh)))
+        eye_x1 = max(0, int(round(fx)))
+        eye_x2 = min(sw, int(round(fx + fw)))
+        eye_roi = gray_eq[eye_y1:eye_y2, eye_x1:eye_x2]
 
-    # 2. Detect paired eyes strictly inside upper face band (15%..55% of fh)
-    eye_y1 = max(0, int(round(fy + 0.14 * fh)))
-    eye_y2 = min(sh, int(round(fy + 0.56 * fh)))
-    eye_x1 = max(0, int(round(fx)))
-    eye_x2 = min(sw, int(round(fx + fw)))
-    eye_roi = gray_eq[eye_y1:eye_y2, eye_x1:eye_x2]
+        cand_eyes: List[Tuple[float, float, float, float]] = []
+        if eye_roi.size > 0:
+            min_e = max(8, int(fw * 0.10))
+            max_e = max(min_e + 4, int(fw * 0.38))
+            for eclf in (_EYE_CLF_DEFAULT, _EYE_CLF_GLASSES):
+                if eclf is None:
+                    continue
+                edet = eclf.detectMultiScale(
+                    eye_roi, scaleFactor=1.06, minNeighbors=4, minSize=(min_e, min_e), maxSize=(max_e, max_e)
+                )
+                if len(edet) >= 2:
+                    for ex, ey, ew, eh in edet:
+                        cand_eyes.append((eye_x1 + ex + 0.5 * ew, eye_y1 + ey + 0.5 * eh, float(ew), float(eh)))
+                    break
 
-    cand_eyes: List[Tuple[float, float, float, float]] = []
-    if eye_roi.size > 0:
-        min_e = max(8, int(fw * 0.10))
-        max_e = max(min_e + 4, int(fw * 0.38))
-        for eclf in (_EYE_CLF_DEFAULT, _EYE_CLF_GLASSES):
-            if eclf is None:
-                continue
-            edet = eclf.detectMultiScale(
-                eye_roi, scaleFactor=1.06, minNeighbors=4, minSize=(min_e, min_e), maxSize=(max_e, max_e)
-            )
-            if len(edet) >= 2:
-                for ex, ey, ew, eh in edet:
-                    cand_eyes.append((eye_x1 + ex + 0.5 * ew, eye_y1 + ey + 0.5 * eh, float(ew), float(eh)))
-                break
+        left_candidates = [e for e in cand_eyes if e[0] < face_cx - 0.06 * fw]
+        right_candidates = [e for e in cand_eyes if e[0] > face_cx + 0.06 * fw]
 
-    left_candidates = [e for e in cand_eyes if e[0] < face_cx - 0.06 * fw]
-    right_candidates = [e for e in cand_eyes if e[0] > face_cx + 0.06 * fw]
+        best_pair = None
+        best_score = -1e9
+        for le in left_candidates:
+            for re_ in right_candidates:
+                dx = re_[0] - le[0]
+                dy = abs(re_[1] - le[1])
+                if dx < 0.24 * fw or dx > 0.72 * fw:
+                    continue
+                if dy > 0.18 * fh:
+                    continue
+                mid_x = 0.5 * (le[0] + re_[0])
+                mid_y = 0.5 * (le[1] + re_[1])
+                sym_err = abs(mid_x - face_cx) / fw
+                y_err = abs(mid_y - (fy + 0.38 * fh)) / fh
+                size_sim = abs(le[2] - re_[2]) / max(le[2], re_[2])
+                score = -2.0 * sym_err - 1.5 * y_err - 1.0 * size_sim - 1.5 * (dy / fh)
+                if score > best_score:
+                    best_score = score
+                    best_pair = (le, re_)
 
-    left_eye_pt: Optional[Tuple[float, float]] = None
-    right_eye_pt: Optional[Tuple[float, float]] = None
-    roll_deg = 0.0
-    eyes_count = 0
+        if best_pair is not None:
+            le, re_ = best_pair
+            left_eye_pt = (le[0] / sw, le[1] / sh)
+            right_eye_pt = (re_[0] / sw, re_[1] / sh)
+            eye_y_s = 0.5 * (le[1] + re_[1])
+            center_x_s = 0.5 * (le[0] + re_[0])
+            ang = math.degrees(math.atan2(re_[1] - le[1], re_[0] - le[0]))
+            roll_deg = round(ang, 2) if 0.35 <= abs(ang) <= 12.0 else 0.0
+            eyes_count = 2
+        else:
+            eye_y_s = fy + 0.39 * fh
+            center_x_s = face_cx
+            eyes_count = min(1, len(cand_eyes))
 
-    best_pair = None
-    best_score = -1e9
-    for le in left_candidates:
-        for re_ in right_candidates:
-            dx = re_[0] - le[0]
-            dy = abs(re_[1] - le[1])
-            if dx < 0.24 * fw or dx > 0.72 * fw:
-                continue
-            if dy > 0.18 * fh:
-                continue
-            # Prefer eyes near expected anatomical eye-y (~0.38*fh) and symmetric around face_cx
-            mid_x = 0.5 * (le[0] + re_[0])
-            mid_y = 0.5 * (le[1] + re_[1])
-            sym_err = abs(mid_x - face_cx) / fw
-            y_err = abs(mid_y - (fy + 0.38 * fh)) / fh
-            size_sim = abs(le[2] - re_[2]) / max(le[2], re_[2])
-            score = -2.0 * sym_err - 1.5 * y_err - 1.0 * size_sim - 1.5 * (dy / fh)
-            if score > best_score:
-                best_score = score
-                best_pair = (le, re_)
-
-    if best_pair is not None:
-        le, re_ = best_pair
-        left_eye_pt = (le[0] / sw, le[1] / sh)
-        right_eye_pt = (re_[0] / sw, re_[1] / sh)
-        eye_y_s = 0.5 * (le[1] + re_[1])
-        center_x_s = 0.5 * (le[0] + re_[0])
-        ang = math.degrees(math.atan2(re_[1] - le[1], re_[0] - le[0]))
-        roll_deg = round(ang, 2) if 0.35 <= abs(ang) <= 12.0 else 0.0
-        eyes_count = 2
-    else:
-        eye_y_s = fy + 0.39 * fh
-        center_x_s = face_cx
-        eyes_count = min(1, len(cand_eyes))
+        chin_y_s = min(float(sh - 1), fy + 1.11 * fh)
 
     # 3. Exact hair top (`head_top_s`) from foreground mask above forehead
     min_top_s = max(0, int(round(fy - 0.55 * fh)))
@@ -502,12 +588,10 @@ def detect_portrait_landmarks(img: Image.Image) -> PortraitLandmarks:
     if bg_uniform and hx2 > hx1:
         strip = fg_mask[min_top_s : int(round(fy + 0.15 * fh)), hx1:hx2]
         row_coverage = strip.mean(axis=1)
-        # Scan upward from forehead to find where continuous hair ends
         forehead_idx = strip.shape[0] - 1
         found_top = None
         for r_idx in range(forehead_idx, -1, -1):
             if row_coverage[r_idx] < 0.05:
-                # Confirm it's genuinely backdrop (at least 3 consecutive empty rows or reached top)
                 low_check = max(0, r_idx - 2)
                 if np.all(row_coverage[low_check : r_idx + 1] < 0.05):
                     found_top = min_top_s + r_idx + 1
@@ -517,11 +601,8 @@ def detect_portrait_landmarks(img: Image.Image) -> PortraitLandmarks:
         if found_top is not None:
             head_top_s = float(max(min_top_s, min(max_top_s, found_top)))
 
-    # 4. Chin bottom (`chin_y_s`): Haar alt2/default box bottom stops slightly above chin tip (~1.11*fh hits true chin bottom)
-    chin_y_s = min(float(sh - 1), fy + 1.11 * fh)
-
-    # 5. Ear-to-ear / side-hair horizontal width (`head_w_s`) for accurate 2D head+face area
-    head_w_s = fw * 1.12  # anatomical default including ears/side hair
+    # 4. Ear-to-ear / side-hair horizontal width (`head_w_s`) for accurate 2D head+face area
+    head_w_s = fw * 1.12
     if bg_uniform:
         ey_band_y1 = max(0, int(round(eye_y_s - 0.18 * fh)))
         ey_band_y2 = min(sh, int(round(eye_y_s + 0.34 * fh)))
@@ -535,9 +616,7 @@ def detect_portrait_landmarks(img: Image.Image) -> PortraitLandmarks:
                 hl = ex_search_1 + float(active_cols[0])
                 hr = ex_search_1 + float(active_cols[-1])
                 measured_w = hr - hl
-                # Clamp safely so wide flowing women's hair doesn't distort face width excessively
                 head_w_s = max(fw * 1.02, min(fw * 1.32, measured_w))
-                # Gently blend horizontal center with silhouette center if eyes weren't paired
                 if eyes_count < 2:
                     center_x_s = 0.65 * center_x_s + 0.35 * (0.5 * (hl + hr))
 
@@ -555,6 +634,7 @@ def detect_portrait_landmarks(img: Image.Image) -> PortraitLandmarks:
         backdrop_rgb=bg_rgb,
         backdrop_uniform=bg_uniform,
         backdrop_is_white=bg_is_white,
+        detector_used=detector_used,
     )
 
 
@@ -872,13 +952,13 @@ def crop_with_smart_pad(
     bottom: float,
     allow_pad: bool,
     backdrop_uniform: bool,
-    pad_color_override: Optional[Tuple[int, int, int]] = None,
-) -> Tuple[Image.Image, bool, bool]:
+) -> Tuple[Image.Image, bool, bool, Tuple[float, float, float, float]]:
     """
     Crop image; if top/left/right slightly overflows on a clean uniform studio backdrop
-    (or --allow-pad is set), smoothly pad backdrop instead of distorting framing.
+    (or --allow-pad is set), smoothly extend backdrop gradients via `pad_borders_smooth`
+    instead of flat single-color fill.
     Never fakes padding on bottom edge (where shirt/torso sits) unless explicitly allowed.
-    Returns `(cropped_img, was_padded, bottom_overflow_warning)`.
+    Returns `(cropped_img, was_padded, bottom_overflow_warning, effective_box)`.
     """
     img_w, img_h = img.size
     pad_l = max(0, round(-left))
@@ -887,33 +967,39 @@ def crop_with_smart_pad(
     pad_b = max(0, round(bottom - img_h))
 
     if pad_l == 0 and pad_t == 0 and pad_r == 0 and pad_b == 0:
-        return img.crop((round(left), round(top), round(right), round(bottom))), False, False
+        eff_box = (float(round(left)), float(round(top)), float(round(right)), float(round(bottom)))
+        return img.crop((int(eff_box[0]), int(eff_box[1]), int(eff_box[2]), int(eff_box[3]))), False, False, eff_box
 
     can_pad_top_sides = (allow_pad or backdrop_uniform) and (pad_b == 0 or allow_pad)
     if not can_pad_top_sides:
         box = clamp_box_preserving_ratio(left, top, right, bottom, img_w, img_h)
-        return img.crop(box), False, (pad_b > 2)
+        eff_box = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
+        return img.crop(box), False, (pad_b > 2), eff_box
 
-    bg_color = pad_color_override if pad_color_override is not None else sample_edge_color(img)
-    canvas = Image.new("RGB", (img_w + pad_l + pad_r, img_h + pad_t + pad_b), bg_color)
-    canvas.paste(img, (pad_l, pad_t))
+    canvas = pad_borders_smooth(img, pad_left=pad_l, pad_top=pad_t, pad_right=pad_r, pad_bottom=pad_b)
     box = (
         round(left + pad_l),
         round(top + pad_t),
         round(right + pad_l),
         round(bottom + pad_t),
     )
-    return canvas.crop(box), True, (pad_b > 2)
+    eff_box = (float(left), float(top), float(right), float(bottom))
+    return canvas.crop(box), True, (pad_b > 2), eff_box
 
 
 def _load_preview_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    win_fonts = Path(os.environ.get("SystemRoot", "C:/Windows")) / "Fonts"
     candidates = [
-        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
         "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/SFNS.ttf",
         "/System/Library/Fonts/Helvetica.ttc",
-        "C:/Windows/Fonts/arialbd.ttf",
-        "C:/Windows/Fonts/segoeui.ttf",
+        str(win_fonts / "segoeuib.ttf"),
+        str(win_fonts / "segoeui.ttf"),
+        str(win_fonts / "arialbd.ttf"),
+        str(win_fonts / "arial.ttf"),
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
     for path in candidates:
         if os.path.exists(path):
@@ -921,7 +1007,10 @@ def _load_preview_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFon
                 return ImageFont.truetype(path, size=size)
             except Exception:
                 continue
-    return ImageFont.load_default()
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
 
 
 def draw_dashed_hline(
@@ -971,7 +1060,6 @@ def render_single_variant(
             target_face_area=f_area,
             eye_ratio_top=eye_top,
         )
-        pad_col = None
     elif spec["framing_mode"] == "us_visa_5x5" and explicit_box is None:
         h_ratio = head_ratio_override if head_ratio_override is not None else variant["head_ratio"]
         eye_bot = variant.get("eye_from_bottom", 0.590)
@@ -985,7 +1073,6 @@ def render_single_variant(
             head_ratio=h_ratio,
             eye_from_bottom=eye_bot,
         )
-        pad_col = None
     else:
         h_ratio = head_ratio_override if head_ratio_override is not None else variant["head_ratio"]
         t_margin = top_margin_override if top_margin_override is not None else variant["top_margin"]
@@ -1004,9 +1091,8 @@ def render_single_variant(
             "target_head_mm": round(h_ratio * spec["height_cm"] * 10.0, 2),
             "target_top_margin_mm": round(t_margin * spec["height_cm"] * 10.0, 2),
         }
-        pad_col = None
 
-    cropped, was_padded, bot_warn = crop_with_smart_pad(
+    cropped, was_padded, bot_warn, eff_box = crop_with_smart_pad(
         img=img,
         left=left,
         top=top,
@@ -1014,8 +1100,28 @@ def render_single_variant(
         bottom=bottom,
         allow_pad=allow_pad,
         backdrop_uniform=landmarks.backdrop_uniform,
-        pad_color_override=pad_col,
     )
+    eff_t = eff_box[1]
+    eff_h = max(1.0, eff_box[3] - eff_box[1])
+    metrics["actual_top_hair_ratio"] = round((landmarks.head_top * img_h - eff_t) / eff_h, 4)
+    metrics["actual_eye_top_ratio"] = round((landmarks.eye_y * img_h - eff_t) / eff_h, 4)
+    metrics["actual_chin_top_ratio"] = round((landmarks.chin_y * img_h - eff_t) / eff_h, 4)
+    if spec["framing_mode"] == "us_visa_5x5":
+        metrics["top_hair_ratio"] = metrics["actual_top_hair_ratio"]
+        metrics["eye_top_ratio"] = metrics["actual_eye_top_ratio"]
+        metrics["chin_top_ratio"] = metrics["actual_chin_top_ratio"]
+    elif spec["framing_mode"] == "vn_passport_2d":
+        eye_top_mm = round(metrics["actual_eye_top_ratio"] * 60.0, 1)
+        metrics["eye_top_mm"] = eye_top_mm
+        metrics["eye_bottom_mm"] = round(60.0 - eye_top_mm, 1)
+        metrics["top_margin_mm"] = round(metrics["actual_top_hair_ratio"] * 60.0, 1)
+    else:
+        h_mm = spec["height_cm"] * 10.0
+        metrics["actual_top_margin_mm"] = round(metrics["actual_top_hair_ratio"] * h_mm, 1)
+        metrics["actual_head_mm"] = round(
+            (metrics["actual_chin_top_ratio"] - metrics["actual_top_hair_ratio"]) * h_mm, 1
+        )
+
     target_out_size = output_size_override if output_size_override is not None else (spec["width_px"], spec["height_px"])
     resized = cropped.resize(target_out_size, Image.Resampling.LANCZOS)
     return resized, (overflow and not was_padded) or bot_warn, was_padded, metrics
@@ -1070,7 +1176,6 @@ def build_1x3_preview_strip(
                 size_label=spec["label"],
                 dpi=spec["dpi"],
                 variant_id=var["id"],
-                no_pure_white=precache_ctx["no_pure_white"],
                 allow_pad=allow_pad,
             )
             c_jpg = CROP_CACHE_DIR / f"{ckey}.jpg"
@@ -1095,6 +1200,7 @@ def build_1x3_preview_strip(
                 "ds160_240kb_cap_applied": cap_applied,
                 "face_detected": landmarks.face_detected,
                 "eyes_detected": landmarks.eyes_detected,
+                "detector_used": landmarks.detector_used,
                 "rotation_deg": precache_ctx["applied_rot"],
                 "framing_warning": overflow,
                 "was_padded": was_padded,
@@ -1130,15 +1236,15 @@ def build_1x3_preview_strip(
             cx = tile_w // 2
             draw_g.line([(cx, 0), (cx, tile_h)], fill=(215, 90, 195), width=1)
             if spec["framing_mode"] == "vn_passport_2d":
-                y_eye = round(0.40 * tile_h)
+                y_eye = round(metrics["actual_eye_top_ratio"] * tile_h)
                 draw_dashed_hline(draw_g, y_eye, tile_w, (0, 155, 215), dash=10, gap=8, line_w=2)
-                tag_txt = "Mắt 2:3 (24/36mm)"
+                tag_txt = f"Mắt {metrics['eye_top_mm']:.0f}/{metrics['eye_bottom_mm']:.0f}mm"
                 y_tag = max(4, y_eye - 24)
                 draw_g.rectangle([(6, y_tag - 2), (168, y_tag + 20)], fill=(255, 255, 255))
                 draw_g.text((10, y_tag), tag_txt, fill=(0, 115, 175), font=font_sub)
             elif spec["label"] == "3.5x4.5":
-                y_top = round((metrics["target_top_margin_mm"] / 45.0) * tile_h)
-                y_chin = round(((metrics["target_top_margin_mm"] + metrics["target_head_mm"]) / 45.0) * tile_h)
+                y_top = round(metrics["actual_top_hair_ratio"] * tile_h)
+                y_chin = round(metrics["actual_chin_top_ratio"] * tile_h)
                 draw_dashed_hline(draw_g, y_top, tile_w, (0, 165, 70), dash=8, gap=6, line_w=2)
                 draw_dashed_hline(draw_g, y_chin, tile_w, (0, 165, 70), dash=8, gap=6, line_w=2)
             elif spec["framing_mode"] == "us_visa_5x5":
@@ -1148,9 +1254,9 @@ def build_1x3_preview_strip(
                 draw_dashed_hline(draw_g, y_eye_hi, tile_w, (0, 155, 215), dash=8, gap=6, line_w=1)
                 draw_dashed_hline(draw_g, y_eye_lo, tile_w, (0, 155, 215), dash=8, gap=6, line_w=1)
 
-                y_top_h = round(metrics["top_hair_ratio"] * tile_h)
-                y_eye_a = round(metrics["eye_top_ratio"] * tile_h)
-                y_chin_a = round(metrics["chin_top_ratio"] * tile_h)
+                y_top_h = round(metrics["actual_top_hair_ratio"] * tile_h)
+                y_eye_a = round(metrics["actual_eye_top_ratio"] * tile_h)
+                y_chin_a = round(metrics["actual_chin_top_ratio"] * tile_h)
                 draw_g.line([(0, y_top_h), (tile_w, y_top_h)], fill=(0, 165, 70), width=2)
                 draw_g.line([(0, y_eye_a), (tile_w, y_eye_a)], fill=(0, 165, 70), width=2)
                 draw_g.line([(0, y_chin_a), (tile_w, y_chin_a)], fill=(0, 165, 70), width=2)
@@ -1317,24 +1423,43 @@ def save_jpeg_with_optional_us_cap(
     return best_q, len(best_data), True
 
 
-def resolve_output_path(
+def _build_crop_output_map(
     input_root: Path,
-    file_path: Path,
+    images: List[Path],
     size_label: str,
     output_dir_override: Optional[Path],
-) -> Path:
-    stem = file_path.stem
-    out_name = f"{stem}_{size_label}.jpg"
+    overwrite: bool,
+) -> Dict[Path, Path]:
+    """
+    Lập bản đồ đường dẫn đầu ra cho 1 kích thước crop:
+    - File đơn: `<stem>_<size>.jpg`, tự tăng `_2`, `_3` nếu `overwrite=False`.
+    - Folder: tự tạo thư mục ngang hàng `<folder>_<size>[_2]/` khi `overwrite=False`,
+      và dùng `plan_directory_outputs` từng thư mục con để chống đụng tên trùng stem khác đuôi.
+    """
+    if input_root.is_file():
+        p = images[0]
+        target_dir = output_dir_override if output_dir_override is not None else p.parent
+        candidate = target_dir / f"{p.stem}_{size_label}.jpg"
+        return {p: candidate if overwrite else resolve_non_overwriting_path(candidate)}
 
     if output_dir_override is not None:
-        return output_dir_override / out_name
+        out_folder = output_dir_override
+    elif overwrite:
+        out_folder = input_root.parent / f"{input_root.name}_{size_label}"
+    else:
+        out_folder = resolve_sibling_output_dir(input_root, size_label)
 
-    if input_root.is_file():
-        return file_path.parent / out_name
+    by_dir: Dict[Path, List[Path]] = defaultdict(list)
+    for p in images:
+        by_dir[p.parent].append(p)
 
-    out_folder = input_root.parent / f"{input_root.name}_{size_label}"
-    rel = file_path.relative_to(input_root)
-    return out_folder / rel.parent / out_name
+    out_map: Dict[Path, Path] = {}
+    for parent_dir, group in by_dir.items():
+        rel_dir = parent_dir.relative_to(input_root)
+        for src_path, planned_name in plan_directory_outputs(group):
+            planned_stem = Path(planned_name).stem
+            out_map[src_path] = out_folder / rel_dir / f"{planned_stem}_{size_label}.jpg"
+    return out_map
 
 
 def main() -> None:
@@ -1386,7 +1511,13 @@ def main() -> None:
         "--no-pure-white",
         dest="no_pure_white",
         action="store_true",
-        help="Deprecated no-op flag (white backdrop #ffffff is handled in Stage 1 by Nano Banana).",
+        help=argparse.SUPPRESS,
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        default=False,
+        help="Overwrite existing output file/folder (default: auto-version _2, _3...).",
     )
 
     # Optional manual landmark overrides (when omitted, fast local OpenCV auto-detection is used!)
@@ -1429,7 +1560,7 @@ def main() -> None:
     has_vn_passport = any(s["framing_mode"] == "vn_passport_2d" for s in size_specs)
     has_us_visa = any(s["framing_mode"] == "us_visa_5x5" for s in size_specs)
 
-    def prepare_image_and_landmarks(img_path: Path) -> Tuple[Image.Image, Image.Image, PortraitLandmarks, float, List[str], dict]:
+    def prepare_image_and_landmarks(img_path: Path) -> Tuple[Image.Image, PortraitLandmarks, float, List[str], dict]:
         img, warn = load_image_srgb(img_path)
         file_warnings: List[str] = []
         if warn:
@@ -1489,7 +1620,7 @@ def main() -> None:
             file_warnings.append(w_us)
             print(f"[CẢNH BÁO] {img_path.name}: {w_us}", file=sys.stderr)
 
-        return img_straight, img_straight, lm, applied_rot, file_warnings, bg_meta
+        return img_straight, lm, applied_rot, file_warnings, bg_meta
 
     # --- MODE 1: FAST LOCAL 1x3 PREVIEW ---
     if args.mode == "preview":
@@ -1499,11 +1630,10 @@ def main() -> None:
         idx = max(1, min(len(images), args.sample_index)) - 1
         sample_path = images[idx]
 
-        img_std, img_vn, lm, applied_rot, f_warns, vn_meta = prepare_image_and_landmarks(sample_path)
+        img_straight, lm, applied_rot, f_warns, vn_meta = prepare_image_and_landmarks(sample_path)
         precache_ctx = (
             {
                 "img_path": sample_path,
-                "no_pure_white": args.no_pure_white,
                 "applied_rot": applied_rot,
                 "vn_meta": vn_meta,
                 "f_warns": f_warns,
@@ -1517,9 +1647,8 @@ def main() -> None:
                 p_out = preview_target
             else:
                 p_out = preview_target / f"{sample_path.stem}_{spec['label']}_preview.jpg"
-            src_im = img_vn if spec["framing_mode"] == "vn_passport_2d" else img_std
             p_info = build_1x3_preview_strip(
-                img=src_im,
+                img=img_straight,
                 landmarks=lm,
                 spec=spec,
                 preview_out=p_out,
@@ -1536,6 +1665,7 @@ def main() -> None:
             "total_images": len(images),
             "face_detected": lm.face_detected,
             "eyes_detected": lm.eyes_detected,
+            "detector_used": lm.detector_used,
             "rotation_deg": applied_rot,
             "landmarks": {
                 "center_x": round(lm.center_x, 4),
@@ -1555,6 +1685,16 @@ def main() -> None:
     # --- MODE 2: FAST LOCAL CROP EXPORT (with instant ~5ms preview-cache hit!) ---
     results = []
     all_warnings: List[str] = []
+    output_maps = {
+        spec["label"]: _build_crop_output_map(
+            input_root=input_path,
+            images=images,
+            size_label=spec["label"],
+            output_dir_override=output_dir_override,
+            overwrite=args.overwrite,
+        )
+        for spec in size_specs
+    }
 
     has_manual_override = any(
         x is not None
@@ -1584,7 +1724,6 @@ def main() -> None:
                 size_label=spec["label"],
                 dpi=spec["dpi"],
                 variant_id=args.variant,
-                no_pure_white=args.no_pure_white,
                 allow_pad=args.allow_pad,
             )
             c_jpg = CROP_CACHE_DIR / f"{ckey}.jpg"
@@ -1597,7 +1736,7 @@ def main() -> None:
 
         if len(cached_hits) == len(size_specs):
             for spec, c_jpg, c_meta in cached_hits:
-                out_path = resolve_output_path(input_path, single_img, spec["label"], output_dir_override)
+                out_path = output_maps[spec["label"]][single_img]
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(c_jpg, out_path)
                 entry = json.loads(c_meta.read_text(encoding="utf-8"))
@@ -1624,16 +1763,15 @@ def main() -> None:
             return
 
     for img_path in images:
-        img_std, img_vn, lm, applied_rot, f_warns, vn_meta = prepare_image_and_landmarks(img_path)
+        img_straight, lm, applied_rot, f_warns, vn_meta = prepare_image_and_landmarks(img_path)
         all_warnings.extend(f"{img_path.name}: {w}" for w in f_warns)
 
         for spec in size_specs:
             variants = get_size_variants(spec)
             chosen_var = variants[max(0, min(len(variants) - 1, args.variant - 1))]
-            src_im = img_vn if spec["framing_mode"] == "vn_passport_2d" else img_std
 
             resized, overflow, was_padded, metrics = render_single_variant(
-                img=src_im,
+                img=img_straight,
                 landmarks=lm,
                 spec=spec,
                 variant=chosen_var,
@@ -1644,7 +1782,7 @@ def main() -> None:
                 face_area_override=face_area_override,
             )
 
-            out_path = resolve_output_path(input_path, img_path, spec["label"], output_dir_override)
+            out_path = output_maps[spec["label"]][img_path]
             used_q, fsize_bytes, cap_applied = save_jpeg_with_optional_us_cap(
                 resized,
                 out_path,
@@ -1680,6 +1818,7 @@ def main() -> None:
                 "ds160_240kb_cap_applied": cap_applied,
                 "face_detected": lm.face_detected,
                 "eyes_detected": lm.eyes_detected,
+                "detector_used": lm.detector_used,
                 "rotation_deg": applied_rot,
                 "framing_warning": overflow,
                 "was_padded": was_padded,
