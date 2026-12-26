@@ -231,7 +231,7 @@ def _build_outfit_block(outfit: str, acc_items: list[str], is_customize: bool) -
         collar_rule = OUTFIT_WHITE_SHIRT_ALL_BUTTONED if button_all else OUTFIT_WHITE_SHIRT_DEFAULT_COLLAR
         jewelry_clause = (
             " Cleanly remove distracting necklaces/pendants for a neat studio portrait look."
-            if (not is_customize or remove_jewelry or True)
+            if (not is_customize) or remove_jewelry
             else ""
         )
         return (
@@ -275,8 +275,8 @@ def build_prompt(
         parts = [CUSTOM_SKIN[skin_key]]
         parts.extend(CUSTOM_FACE[k] for k in face_items)
         parts.extend(CUSTOM_HAIR[k] for k in hair_items)
-        # button_all được áp dụng trực tiếp vào Block 5 để không mâu thuẫn với luật cổ áo
-        parts.extend(CUSTOM_ACC[k] for k in acc_items if k != "button_all")
+        # button_all & remove_jewelry được áp dụng trực tiếp vào Block 5 để không lặp hoặc mâu thuẫn với áo
+        parts.extend(CUSTOM_ACC[k] for k in acc_items if k not in ("button_all", "remove_jewelry"))
         block_3 = " ".join(parts)
     else:
         if preset not in PRESET_RETOUCH:

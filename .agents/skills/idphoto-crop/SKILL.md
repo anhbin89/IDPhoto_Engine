@@ -1,9 +1,11 @@
 ---
 name: idphoto-crop
 description: >-
-  Stage 2 of IDPhoto_Engine: fast local OpenCV YuNet auto-crop (<0.3s, Haar fallback), 1x3 preview
-  strip with ~20ms export cache, smooth border padding, anti-overwrite versioning, and physical
-  cm/DPI export (2x3 @ 900 DPI, 3x4, 4x6, 4x6_hc VN Passport, 3.5x4.5 EU Visa, 5x5 US Visa, custom RxC).
+  Stage 2 of IDPhoto_Engine: fast thread-safe OpenCV YuNet auto-crop (<0.3s, Haar fallback), local
+  CV quality checks (blur/yaw/overexposure), 1x3 preview strip with export cache, folder contact
+  sheet, smooth border padding, anti-overwrite versioning, and physical cm/DPI export (2x3 @ 900
+  DPI, 3x4, 4x6, 4x6_hc VN Passport, 4x6_online <=500KB, 3.5x4.5 EU/KR/AU/JP Passport, 3.3x4.8 CN
+  Visa, 4.5x4.5 JP Visa, 5x5 US Visa <=240KB, 5x7_ca CA Passport <=4MB, custom RxC).
 ---
 
 # Stage 2: ID Photo Crop — Local YuNet Auto-Crop & 3-Preview (`idphoto-crop`)
@@ -21,25 +23,29 @@ Xử lý **GĐ2** cục bộ bằng [crop_idphoto.py](./scripts/crop_idphoto.py)
 | `3x4` | `3.0 × 4.0 cm` | 600 | `709 × 945 px` | `1. Mặc định (56%)` · `2. -10%` · `3. +10%` | Ảnh thẻ 3×4 VN |
 | `4x6` | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` | `1. Mặc định (54%)` · `2. -10%` · `3. +10%` | Ảnh thẻ 4×6 thường |
 | **`4x6_hc`** | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` | **`1. 75% (Mặc định)` · `2. 70%` · `3. 65%`** | Hộ chiếu VN — mắt `2:3` |
-| **`3.5x4.5`** | `3.5 × 4.5 cm` | 600 | `827 × 1063 px` | `1. Mặc định 34.5mm` · `2. 32.0mm` · `3. 36.0mm` | Visa Châu Âu / Schengen |
+| **`4x6_online`** | `4.0 × 6.0 cm` | 600 | `945 × 1417 px` | **`1. 75% (Mặc định)` · `2. 70%` · `3. 65%`** | Dịch vụ công / HC online VN, `≤ 500 KB` |
+| **`3.5x4.5`** | `3.5 × 4.5 cm` | 600 | `827 × 1063 px` | `1. Mặc định 34.5mm` · `2. 32.0mm` · `3. 36.0mm` | Visa EU/Schengen, Hàn (`visa_han`), Úc (`visa_uc`), HC Nhật |
+| **`3.3x4.8`** | `3.3 × 4.8 cm` | 600 | `780 × 1134 px` | `1. 31.0mm` · `2. 28.5mm` · `3. 33.0mm` | Visa Trung Quốc (`visa_tq`, đầu `28–33 mm`) |
+| **`4.5x4.5`** | `4.5 × 4.5 cm` | 600 | `1063 × 1063 px` | `1. 34.0mm` · `2. 32.0mm` · `3. 36.0mm` | Visa Nhật Bản (`visa_nhat`, đầu `32–36 mm`) |
 | **`5x5`** | `5.08 × 5.08 cm` | **300** | `600 × 600 px` | `1. 1.29in (64.5%)` · `2. 1.16in` · `3. 1.37in` | Visa Mỹ (`2×2 in`), `≤ 240 KB` |
 | **`5x7_ca`** | `5.0 × 7.0 cm` | 600 | `1181 × 1654 px` | `1. 35.0mm (50%)` · `2. 32.5mm` · `3. 36.0mm` | Hộ chiếu Canada — mắt đáy `39mm`, `≤ 4 MB` |
-| Custom `RxC` | `R × C cm` | 600 | `round(R/2.54*600) × round(C/2.54*600)` | `1. Mặc định (56%)` · `2. -10%` · `3. +10%` | VD `3.3x4.8`, `5x7` |
+| Custom `RxC` | `R × C cm` | 600 | `round(R/2.54*600) × round(C/2.54*600)` | `1. Mặc định (56%)` · `2. -10%` · `3. +10%` | VD `5x7`, `6x9` |
 
-Đọc [compliance_checklists.md](./references/compliance_checklists.md) khi xử lý `4x6_hc`, `5x5`, `3.5x4.5` hoặc `5x7_ca` để nhắc đúng cảnh báo hồ sơ.
+Đọc [compliance_checklists.md](./references/compliance_checklists.md) khi xử lý `4x6_hc`, `4x6_online`, `5x5`, `3.5x4.5`, `3.3x4.8`, `4.5x4.5` hoặc `5x7_ca` để nhắc đúng cảnh báo hồ sơ.
 
 ## Step 1: Confirm Target Size(s) (Skip If Already Specified)
 
-Chỉ gọi `ask_question` (`is_multi_select: true`) khi chưa biết cỡ ảnh: `3x4` · `4x6` · `4x6_hc` · `2x3` · `3.5x4.5` · `5x5` · `5x7_ca` · `Dừng tại đây` *(hoặc nhập `RxC` qua `Other`)*.
+Chỉ gọi `ask_question` (`is_multi_select: true`) khi chưa biết cỡ ảnh: `3x4` · `4x6` · `4x6_hc` · `4x6_online` · `2x3` · `3.5x4.5` · `3.3x4.8` · `4.5x4.5` · `5x5` · `5x7_ca` · `Dừng tại đây` *(hoặc nhập `RxC` qua `Other`)*.
 
-## Step 2: Fast Local 1×3 Preview
+## Step 2: Fast Local 1×3 Preview (+ Folder Contact Sheet)
 
 ```bash
 .venv/bin/python .agents/skills/idphoto-crop/scripts/crop_idphoto.py --mode preview --input "/path/to/tengoc_retouch.jpg_or_folder" --sizes 4x6_hc --preview-out "<artifact_dir>/crop_preview_4x6_hc.jpg"
 ```
-*(Nhiều cỡ cùng lúc: truyền thư mục cho `--preview-out`.)*
+*(Nhiều cỡ cùng lúc: truyền thư mục cho `--preview-out`. Khi đầu vào là **folder ≥ 2 ảnh**, script tự tạo thêm lưới duyệt nhanh `<stem>_contact.jpg` tối đa 12 ảnh ở variant 1 — chỉnh bằng `--contact-max`, hoặc `0` để tắt.)*
 
-- Đường gióng trên preview được vẽ theo **vị trí thực sau clamp**. Script tiền lưu sẵn 3 bản chuẩn in vào `<temp>/idphoto_engine_crop_cache/` cho Step 3 xuất `~20 ms`.
+- Đường gióng trên preview được vẽ theo **vị trí thực sau clamp**. Script tiền lưu sẵn 3 bản chuẩn in vào `<temp>/idphoto_engine_crop_cache/` cho Step 3 xuất `~20 ms` *(tự bỏ qua cache nếu có cờ chỉnh tay)*.
+- Kiểm tra chất lượng cục bộ bật mặc định (chỉ cảnh báo trong `warnings` + `quality_metrics`, không chặn xuất file): **mờ/out nét** (`blur_score`), **lệch mặt ngang** (`yaw_asymmetry`), **cháy sáng vùng mặt** (`overexposed_pct`).
 - **Không** gọi `read_file` mở preview trừ khi `face_detected: false` hoặc `warnings` khác rỗng.
 - Xuất Markdown `![Preview 3 khung crop](<artifact_dir>/crop_preview_<size>.jpg)` + link `[Mở ảnh lớn](file://...)` (+ cảnh báo hồ sơ nếu có) ngay phía trên `ask_question`:
   - **`4x6_hc`**: `1. 75% (Mặc định) (Recommended)` · `2. 70%` · `3. 65%` · `Chỉnh lại khung thủ công (Other)`.

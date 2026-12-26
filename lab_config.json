@@ -1,0 +1,44 @@
+{
+  "default_dpi": 300,
+  "default_margin_cm": 0.20,
+  "default_gap_cm": 0.20,
+  "default_min_margin_cm": 0.05,
+  "spacing_step_cm": 0.05,
+  "papers": [
+    {
+      "key": "9x12.7",
+      "label": "9x12.7cm",
+      "w_cm": 9.0,
+      "h_cm": 12.7,
+      "price": 2700
+    },
+    {
+      "key": "10x15",
+      "label": "10x15cm",
+      "w_cm": 10.0,
+      "h_cm": 15.0,
+      "price": 3200
+    },
+    {
+      "key": "11x15",
+      "label": "11x15cm",
+      "w_cm": 11.0,
+      "h_cm": 15.0,
+      "price": 3200
+    },
+    {
+      "key": "12.7x18",
+      "label": "12.7x18cm",
+      "w_cm": 12.7,
+      "h_cm": 18.0,
+      "price": 3700
+    },
+    {
+      "key": "15x21",
+      "label": "15x21cm",
+      "w_cm": 15.0,
+      "h_cm": 21.0,
+      "price": 4800
+    }
+  ]
+}

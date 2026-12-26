@@ -56,7 +56,7 @@ Ví dụ nhánh `Customize`:
 .venv/bin/python .agents/skills/idphoto-retouch/scripts/build_prompt.py --preset customize --bg "#ffffff" --outfit white_shirt --skin studio --face blemish,eyebags --hair flyaways --acc remove_glasses,button_all --notes "<ghi_chu_khach>"
 ```
 
-- `prep_srgb.py` tự bypass giải mã với JPEG `sRGB <= 2 MB` & cạnh dài `<= 2048 px` đúng chiều EXIF; tự hạ về `max_edge <= 2048 px` (lưu tạm `q=92, 4:2:0` nhẹ) bất kể dung lượng gốc, tự convert trước khi resize với `CMYK/LAB/RGBA/LA`, tự tránh đụng tên khi trùng stem khác đuôi, tự dọn staging cũ `> 24h` và xuất `<work-dir>/manifest.json`.
+- `prep_srgb.py` tự bypass giải mã với JPEG `sRGB <= 2 MB` & cạnh dài `<= 2048 px` đúng chiều EXIF; tự hạ về `max_edge <= 2048 px` (lưu tạm `q=92, 4:2:0` nhẹ) bất kể dung lượng gốc, tự convert trước khi resize với `CMYK/LAB/RGBA/LA`, tự tránh đụng tên khi trùng stem khác đuôi, tự tăng thư mục `TenFolder_retouch_2/` khi chạy lại cả folder *(dùng `--resume` để chạy tiếp vào `TenFolder_retouch/` và bỏ qua các ảnh đã có file output)*, tự dọn staging cũ `> 24h` và xuất `<work-dir>/manifest.json`.
 - `build_prompt.py` (stdlib thuần, tức thì) xuất sẵn đủ **5 khối prompt chuẩn** (khóa nhận diện & khung rộng, ánh sáng studio/mi mắt tự nhiên, retouch, phông, áo/cổ áo).
 - **Zero `read_file`**: KHÔNG gọi `read_file` mở ảnh đầu vào hay kết quả; chỉ dùng khi người dùng chủ động yêu cầu soi lỗi một ảnh cụ thể.
 
@@ -83,5 +83,5 @@ Với mỗi ảnh trong `manifest.json` (folder nhiều ảnh: chạy lô 2–3 
 - **Express One-Shot** → sang thẳng **GĐ2 (`idphoto-crop --mode crop --variant 1`)** (và GĐ3 nếu có yêu cầu).
 - **Chế độ Mặc định** → xuất Markdown `![Kết quả Retouch](<artifact_dir>/retouch_preview_v<N>.jpg)` + link `[<ten_file>](file:///...)` + kích thước từ JSON **ngay phía trên** `ask_question` trong cùng lượt:
   - **Đã nêu sẵn cỡ crop**: `Duyệt bản hiện tại (*_retouch[_N].jpg) → sang Crop <size> (Recommended)` · *(nếu `N >= 2`, liệt kê bản trước)* · `Dừng tại đây (chỉ giữ ảnh Retouch)` · *(gõ ghi chú vào `Other` để tạo bản `_<N+1>.jpg`)*.
-  - **Chưa nêu cỡ crop** (`is_multi_select: true`): `Duyệt → Crop 3x4 (Recommended)` · `4x6` · `4x6_hc (Hộ chiếu VN)` · `2x3` · `3.5x4.5 (Visa EU)` · `5x5 (Visa Mỹ)` · `5x7_ca (Hộ chiếu Canada 5×7 cm)` · `Dừng tại đây`.
+  - **Chưa nêu cỡ crop** (`is_multi_select: true`): `Duyệt → Crop 3x4 (Recommended)` · `4x6` · `4x6_hc (Hộ chiếu VN)` · `4x6_online (DVC ≤500KB)` · `2x3` · `3.5x4.5 (EU/KR/AU/HC Nhật)` · `3.3x4.8 (Visa TQ)` · `4.5x4.5 (Visa Nhật)` · `5x5 (Visa Mỹ)` · `5x7_ca (Hộ chiếu Canada)` · `Dừng tại đây`.
   - Truyền đúng bản retouch được duyệt sang GĐ2.

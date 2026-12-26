@@ -50,3 +50,19 @@ Dùng để đối chiếu cảnh báo hồ sơ khi xuất ảnh thẻ quốc t�
   - **Bản nộp giấy**: cần **2 tấm giống hệt nhau** in giấy ảnh chuyên nghiệp; mặt sau 1 tấm phải ghi tên tiệm chụp, địa chỉ đầy đủ, ngày chụp *(và chữ ký người bảo lãnh nếu hồ sơ yêu cầu)*.
   - *(Lưu ý: gia hạn Hộ chiếu Canada **Online IRCC** dùng chuẩn riêng tỷ lệ `3:2` từ ảnh chụp trực tiếp.)*
 - **GĐ3 (Print Sheet)**: giữ lề/khe cắt chuẩn — 4 tấm `5×7 cm` tự tối ưu lên khổ **`11×15 cm`** (`3.200đ`, đủ lề `0.20 cm`).
+
+## 5. Hộ chiếu / Dịch vụ công Online VN (`4x6_online` — `4.0 × 6.0 cm @ 600 DPI`, `945 × 1417 px`)
+- Cùng chuẩn bố cục `4x6_hc` (mắt `2:3`, diện tích 2D đầu+mặt `75% / 70% / 65%`, nền trắng `#ffffff`, không đeo kính, lộ rõ 2 vành tai).
+- Tự giới hạn dung lượng nộp cổng trực tuyến **`≤ 500 KB`** (giữ `quality=100` nếu đủ nhẹ, chỉ hạ dần khi vượt).
+
+## 6. Visa Trung Quốc (`3.3x4.8` — `33 × 48 mm @ 600 DPI`, `780 × 1134 px`)
+- **Dải chuẩn**: chiều cao đầu `28.0 – 33.0 mm` (3 mức preview: `31.0mm` · `28.5mm` · `33.0mm`), lề trên đỉnh tóc `3.0 – 5.0 mm`.
+- Phông nền **trắng tinh `#ffffff`**, lộ rõ 2 vành tai & lông mày, không đeo kính, không trang sức lớn, không mặc áo trắng tệp nền.
+
+## 7. Visa Nhật Bản (`4.5x4.5` — `45 × 45 mm @ 600 DPI`, `1063 × 1063 px`)
+- **Dải chuẩn**: chiều cao đầu `32.0 – 36.0 mm` (3 mức preview: `34.0mm` · `32.0mm` · `36.0mm`), lề trên đỉnh tóc `2.0 – 6.0 mm`.
+- Phông nền **trắng tinh `#ffffff`** (không bóng đổ), nhìn thẳng, biểu cảm trung tính miệng khép kín, không kính phản chiếu/che mắt.
+- *(Lưu ý: **Hộ chiếu Nhật Bản** dùng cỡ **`3.5x4.5`**, alias `hochieu_nhat`.)*
+
+## 8. Alias bổ sung cho `3.5x4.5` (`35 × 45 mm @ 600 DPI`)
+- Dùng chung chuẩn ICAO 9303: Visa EU/Schengen, **Visa Hàn Quốc** (`visa_han`, `kr_visa`), **Visa Úc** (`visa_uc`, `au_visa`), **Hộ chiếu Nhật** (`hochieu_nhat`, `jp_passport`). Tất cả yêu cầu phông trắng `#ffffff`.

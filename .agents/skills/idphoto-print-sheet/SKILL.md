@@ -45,7 +45,9 @@ Mode `hybrid` tách riêng **từng thư mục khổ giấy** (`<stem>_sheet_10x
 .venv/bin/python .agents/skills/idphoto-print-sheet/scripts/make_print_sheet.py "<duong_dan_thu_muc>" --mode hybrid
 ```
 
-- Khi xuất 1 khổ cụ thể (`all-<khổ>`), script chỉ tính đúng khổ đó và in log ngắn gọn (thêm `--verbose` nếu muốn in lại bảng so sánh 6 phương án).
+- Khi xuất 1 khổ cụ thể (`all-<khổ>`), script chỉ tính đúng khổ đó và in log ngắn gọn (thêm `--verbose` nếu muốn in lại bảng so sánh phương án).
+- **Cấu hình bảng giá & khổ giấy (`lab_config.json`)**: đọc tự động `lab_config.json` ở thư mục gốc (hoặc `lab_config.local.json` nếu có, không bị git đè). Dùng `--config <path>` để chỉ định file cấu hình riêng, hoặc `--price KEY=AMOUNT` (lặp lại được) để ghi đè đơn giá từng khổ kể cả khổ tuỳ chỉnh.
+- **Vạch cắt & nhãn mép tờ (mặc định TẮT)**: `--cut-marks` vẽ vạch cắt mảnh ngoài góc từng ảnh trên nền `#CCCCCC` (tự bỏ qua tờ sát mép flush); `--sheet-label` in nhãn nhỏ khổ giấy / số tờ / số tấm / DPI ở lề dưới nếu đủ khoảng trống.
 - Tuỳ chọn khác: `--top-left`, `--margin`, `--gap`, `--min-margin` (mặc định tự co giãn `0.20 → 0.05 cm`), `--dpi 600`, `--json` (với `--mode plan`).
 
 ## Xác minh sau khi xuất

@@ -40,6 +40,7 @@ output/
 .claude/
 .cursor/
 .gemini/
+lab_config.local.json
 
 # macOS junk
 .DS_Store

@@ -40,6 +40,7 @@ from image_io import (  # noqa: E402
     load_image_raw_with_meta,
     plan_directory_outputs,
     prune_stale_staging,
+    resolve_sibling_output_dir,
     valid_dpi,
 )
 
@@ -62,13 +63,22 @@ JPEG_FAST_EXTS = {".jpg", ".jpeg", ".jfif"}
 DEFAULT_AI_MAX_EDGE = 2048  # Optimal native resolution ceiling for Nano Banana
 
 
-def _build_output_map(input_root: Path, images: list[Path]) -> dict[Path, Path]:
+def _build_output_map(
+    input_root: Path,
+    images: list[Path],
+    resume: bool = False,
+) -> tuple[dict[Path, Path], Path]:
     """Lập bản đồ đường dẫn đầu ra, tránh đụng tên khi cùng thư mục có file trùng stem khác đuôi."""
     if input_root.is_file():
         p = images[0]
-        return {p: p.parent / f"{p.stem}_retouch.jpg"}
+        target = p.parent / f"{p.stem}_retouch.jpg"
+        return {p: target}, target
 
-    out_folder = input_root.parent / f"{input_root.name}_retouch"
+    out_folder = (
+        input_root.parent / f"{input_root.name}_retouch"
+        if resume
+        else resolve_sibling_output_dir(input_root, "retouch")
+    )
     by_dir: dict[Path, list[Path]] = defaultdict(list)
     for p in images:
         by_dir[p.parent].append(p)
@@ -79,7 +89,7 @@ def _build_output_map(input_root: Path, images: list[Path]) -> dict[Path, Path]:
         for src_path, planned_name in plan_directory_outputs(group):
             planned_stem = Path(planned_name).stem
             out_map[src_path] = out_folder / rel_dir / f"{planned_stem}_retouch.jpg"
-    return out_map
+    return out_map, out_folder
 
 
 def try_inspect_fast_bypass_jpeg(
@@ -140,6 +150,12 @@ def main() -> None:
         default=24.0,
         help="Auto-prune stale jobs inside .tmp_staging older than N hours (default: 24; <=0 to disable).",
     )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        default=False,
+        help="When input is a folder and <Folder>_retouch already exists, reuse it and skip images whose output already exists.",
+    )
     args = parser.parse_args()
 
     input_path = Path(args.input).expanduser().resolve()
@@ -153,15 +169,20 @@ def main() -> None:
     staged_dir.mkdir(parents=True, exist_ok=True)
 
     images = collect_images_recursive(input_path)
-    target_map = _build_output_map(input_path, images)
+    target_map, output_root = _build_output_map(input_path, images, resume=args.resume)
     entries = []
+    skipped_existing: list[str] = []
     warnings = []
 
     for idx, img_path in enumerate(images, start=1):
+        target_output = target_map[img_path]
+        if args.resume and input_path.is_dir() and target_output.exists():
+            skipped_existing.append(str(img_path))
+            continue
+
         file_size = img_path.stat().st_size
         staged_name = f"{idx:03d}_{img_path.stem}_srgb.jpg"
         staged_path = staged_dir / staged_name
-        target_output = target_map[img_path]
 
         can_bypass, orig_size, dpi, prof_desc = try_inspect_fast_bypass_jpeg(
             img_path, file_size, max_edge=args.max_edge
@@ -250,16 +271,16 @@ def main() -> None:
     manifest = {
         "input_path": str(input_path),
         "input_type": "file" if input_path.is_file() else "folder",
-        "output_root": (
-            str(entries[0]["target_output_path"])
-            if input_path.is_file()
-            else str(input_path.parent / f"{input_path.name}_retouch")
-        ),
+        "output_root": str(output_root),
         "count": len(entries),
         "elapsed_ms": elapsed_ms,
         "warnings": warnings,
         "items": entries,
     }
+    if args.resume and input_path.is_dir():
+        manifest["resume"] = True
+        manifest["skipped_count"] = len(skipped_existing)
+        manifest["skipped_existing"] = skipped_existing
 
     if pruned_staging:
         manifest["pruned_stale_staging"] = pruned_staging
