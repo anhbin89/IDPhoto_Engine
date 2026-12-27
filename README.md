@@ -49,7 +49,6 @@ IDPhoto_Engine/
 ├── AGENTS.md                                     # Quy tắc bất biến & định tuyến 3 giai đoạn
 ├── lab_config.json                               # Bảng giá & danh sách khổ giấy máy lab mặc định
 ├── requirements.txt
-├── .github/workflows/test.yml                    # CI đa nền tảng (Ubuntu, macOS, Windows)
 ├── tests/
 │   ├── fixtures/synthetic_portrait.jpg           # Ảnh chân dung AI tổng hợp (~40 KB) test YuNet
 │   └── smoke_test.py                             # Bộ kiểm thử tự động toàn pipeline
