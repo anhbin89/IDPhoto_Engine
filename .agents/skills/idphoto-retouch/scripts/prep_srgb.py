@@ -3,17 +3,17 @@
 Stage 1 Fast Prep Script for IDPhoto_Engine (`idphoto-retouch`).
 - Accepts a single image file or a directory of images (skipping hidden/system junk).
 - Smart fast-path for speed (< 5ms when optimal, ~0.2s even for 24-45MP):
-    1. Zero-Decode Bypass: If input is already `.jpg/.jpeg/.jfif`, `<= 2 MB`, upright EXIF
-       (Orientation=1), `RGB` mode, AND already `sRGB` (or untagged RGB `<= 2 MB`),
-       copies bytes directly to staging (`shutil.copy2`) without re-encoding or ICC transform!
+    1. Zero-Decode Bypass: If input is already `.jpg/.jpeg/.jfif`, upright EXIF
+       (Orientation=1), `RGB` mode, long edge `<= --max-edge` (default `2752 px`, Nano Banana 2K
+       native ceiling), AND already `sRGB` (or untagged RGB), copies bytes directly to staging
+       (`shutil.copy2`) without re-encoding or ICC transform — regardless of file size in MB!
     2. Smart Resize + sRGB Convert: Only decodes/converts when:
        - Color space is non-sRGB (Display P3, Adobe RGB, CMYK, Grayscale, RGBA...), OR
-       - File size `> 2 MB` (including untagged `> 2 MB`), OR
+       - Long edge `> --max-edge` (default `2752 px`), OR
        - Format is non-JPEG (.heic, .png, .psd, .webp, .tif...), OR
        - EXIF orientation != 1.
-       Whenever file size `> 2 MB` and long edge `> --max-edge` (default `2048 px`, optimal
-       native ceiling for Nano Banana), resizes down to `2048 px` FIRST (making ICC transform
-       and subagent upload up to 10x faster) and embeds sRGB ICC.
+       Only resizes when long edge `> --max-edge` (`2752 px`); saves temporary staging JPEG
+       at `quality=92, 4:2:0` with sRGB ICC for fast AI upload.
 - Never modifies original files.
 """
 
@@ -58,9 +58,8 @@ from color_srgb import (  # noqa: E402
     save_jpeg_srgb,
 )
 
-TWO_MB_BYTES = 2 * 1024 * 1024
 JPEG_FAST_EXTS = {".jpg", ".jpeg", ".jfif"}
-DEFAULT_AI_MAX_EDGE = 2048  # Optimal native resolution ceiling for Nano Banana
+DEFAULT_AI_MAX_EDGE = 2752  # Nano Banana 2K native long-edge ceiling
 
 
 def _build_output_map(
@@ -94,16 +93,15 @@ def _build_output_map(
 
 def try_inspect_fast_bypass_jpeg(
     img_path: Path,
-    file_size: int,
     max_edge: int = DEFAULT_AI_MAX_EDGE,
 ) -> tuple[bool, tuple[int, int], tuple[int, int], str]:
     """
-    Header-only check (no pixel decode!) to see if a <= 2MB, <= max_edge JPEG can be copied straight to staging:
-    - Must be <= 2 MB, long edge <= max_edge, `.jpg/.jpeg/.jfif`, mode == 'RGB', EXIF orientation == 1
-    - ICC is either already standard sRGB OR missing/untagged.
+    Header-only check (no pixel decode!) to see if a <= max_edge JPEG can be copied straight to staging:
+    - Must be `.jpg/.jpeg/.jfif`, mode == 'RGB', EXIF orientation == 1, long edge <= max_edge (if > 0)
+    - ICC is either already standard sRGB OR missing/untagged (regardless of file size in MB).
     Returns `(can_bypass, (w, h), dpi, profile_desc)`.
     """
-    if file_size > TWO_MB_BYTES or img_path.suffix.lower() not in JPEG_FAST_EXTS:
+    if img_path.suffix.lower() not in JPEG_FAST_EXTS:
         return False, (0, 0), (300, 300), ""
     try:
         with Image.open(img_path) as opened:
@@ -125,7 +123,7 @@ def try_inspect_fast_bypass_jpeg(
             icc_bytes = extract_icc_profile(opened)
             dpi = valid_dpi(opened.info.get("dpi"))
             if icc_bytes is None:
-                return True, (w, h), dpi, "Untagged <=2MB & <=max-edge (fast-bypass as sRGB)"
+                return True, (w, h), dpi, "Untagged <=max-edge (fast-bypass as sRGB)"
             if is_standard_srgb_icc(icc_bytes):
                 return True, (w, h), dpi, describe_icc_profile(icc_bytes)
     except Exception:
@@ -135,14 +133,14 @@ def try_inspect_fast_bypass_jpeg(
 
 def main() -> None:
     t0 = time.perf_counter()
-    parser = argparse.ArgumentParser(description="Fast sRGB & <=2MB staging prep for Stage 1 retouching.")
+    parser = argparse.ArgumentParser(description="Fast sRGB staging prep (<=2752px) for Stage 1 retouching.")
     parser.add_argument("--input", required=True, help="Path to input image file or folder.")
     parser.add_argument("--work-dir", required=True, help="Temporary working directory for staging.")
     parser.add_argument(
         "--max-edge",
         type=int,
         default=DEFAULT_AI_MAX_EDGE,
-        help=f"Max long edge in px when resizing files > 2MB for Nano Banana (default: {DEFAULT_AI_MAX_EDGE}).",
+        help=f"Max long edge in px before resizing for Nano Banana (default: {DEFAULT_AI_MAX_EDGE}; <=0 to disable).",
     )
     parser.add_argument(
         "--stale-hours",
@@ -180,12 +178,11 @@ def main() -> None:
             skipped_existing.append(str(img_path))
             continue
 
-        file_size = img_path.stat().st_size
         staged_name = f"{idx:03d}_{img_path.stem}_srgb.jpg"
         staged_path = staged_dir / staged_name
 
         can_bypass, orig_size, dpi, prof_desc = try_inspect_fast_bypass_jpeg(
-            img_path, file_size, max_edge=args.max_edge
+            img_path, max_edge=args.max_edge
         )
         if can_bypass:
             shutil.copy2(img_path, staged_path)

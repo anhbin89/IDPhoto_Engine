@@ -2,8 +2,8 @@
 """
 Stage 1 Finalize Script for IDPhoto_Engine (`idphoto-retouch`).
 - Uses shared .agents/lib/image_io.py & color_srgb.py (.venv, UTF-8, MAX_IMAGE_PIXELS=None).
-- Preserves Nano Banana's native output resolution (NEVER artificially upscales back to huge
-  24-45MP camera dimensions; caps long edge gently at --max-edge, default 2400 px, only if larger).
+- Preserves 100% of Nano Banana's native output resolution (NEVER artificially upscales back to huge
+  24-45MP camera dimensions and applies NO default downscale cap; optional --max-edge caps only when > 0).
 - NEVER CROPS the AI-retouched image:
     * If original (--width, --height) aspect ratio is provided and AI drifted slightly:
       pads uniform top or side studio backdrop at Nano Banana's NATIVE pixel scale without cropping.
@@ -43,7 +43,7 @@ import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 from color_srgb import save_jpeg_srgb  # noqa: E402
 
-DEFAULT_RET_MAX_EDGE = 2400  # Keep Nano Banana native output as-is; only cap if larger than 2400px
+DEFAULT_RET_MAX_EDGE = 0  # 0 = no cap; keep 100% of Nano Banana's native output (1K, 2K 2528-2752px, or 4K)
 
 
 def finalize_native_no_crop(
@@ -152,7 +152,7 @@ def main() -> None:
         "--max-edge",
         type=int,
         default=DEFAULT_RET_MAX_EDGE,
-        help=f"Max long edge ceiling in px (default: {DEFAULT_RET_MAX_EDGE}; never upscales smaller images).",
+        help="Optional max long edge ceiling in px (default: 0 = no cap, keeps 100% native AI resolution; never upscales).",
     )
     parser.add_argument("--dpi", type=int, default=300, help="DPI metadata to embed (default: 300).")
     parser.add_argument(

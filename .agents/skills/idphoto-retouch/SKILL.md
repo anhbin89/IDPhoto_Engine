@@ -56,7 +56,7 @@ Ví dụ nhánh `Customize`:
 .venv/bin/python .agents/skills/idphoto-retouch/scripts/build_prompt.py --preset customize --bg "#ffffff" --outfit white_shirt --skin studio --face blemish,eyebags --hair flyaways --acc remove_glasses,button_all --notes "<ghi_chu_khach>"
 ```
 
-- `prep_srgb.py` tự bypass giải mã với JPEG `sRGB <= 2 MB` & cạnh dài `<= 2048 px` đúng chiều EXIF; tự hạ về `max_edge <= 2048 px` (lưu tạm `q=92, 4:2:0` nhẹ) bất kể dung lượng gốc, tự convert trước khi resize với `CMYK/LAB/RGBA/LA`, tự tránh đụng tên khi trùng stem khác đuôi, tự tăng thư mục `TenFolder_retouch_2/` khi chạy lại cả folder *(dùng `--resume` để chạy tiếp vào `TenFolder_retouch/` và bỏ qua các ảnh đã có file output)*, tự dọn staging cũ `> 24h` và xuất `<work-dir>/manifest.json`.
+- `prep_srgb.py` tự bypass giải mã/nén lại với mọi JPEG `sRGB` đúng chiều EXIF có cạnh dài `<= 2752 px` (bất kể dung lượng MB); chỉ hạ về `max_edge <= 2752 px` khi ảnh đầu vào vượt `2752 px` (lưu tạm `q=92, 4:2:0` khi bắt buộc convert/resize), tự convert trước khi resize với `CMYK/LAB/RGBA/LA`, tự tránh đụng tên khi trùng stem khác đuôi, tự tăng thư mục `TenFolder_retouch_2/` khi chạy lại cả folder *(dùng `--resume` để chạy tiếp vào `TenFolder_retouch/` và bỏ qua các ảnh đã có file output)*, tự dọn staging cũ `> 24h` và xuất `<work-dir>/manifest.json`.
 - `build_prompt.py` (stdlib thuần, tức thì) xuất sẵn đủ **5 khối prompt chuẩn** (khóa nhận diện & khung rộng, ánh sáng studio/mi mắt tự nhiên, retouch, phông, áo/cổ áo).
 - **Zero `read_file`**: KHÔNG gọi `read_file` mở ảnh đầu vào hay kết quả; chỉ dùng khi người dùng chủ động yêu cầu soi lỗi một ảnh cụ thể.
 
@@ -74,7 +74,7 @@ Với mỗi ảnh trong `manifest.json` (folder nhiều ảnh: chạy lô 2–3 
 .venv/bin/python .agents/skills/idphoto-retouch/scripts/finalize_retouch.py --ai-image "<ai_path>" --target-output "/path/to/tengoc_retouch.jpg" --width <orig_w> --height <orig_h> --dpi <orig_dpi_or_300> --preview-copy "<artifact_dir>/retouch_preview_v1.jpg"
 ```
 
-- Tự giữ nguyên độ phân giải gốc Nano Banana (trần `2400 px`, không phóng to ngược, không crop), tự tăng `_2, _3...` chống ghi đè, và copy sẵn preview qua `--preview-copy` (không cần lệnh `cp` rời).
+- Tự giữ nguyên 100% độ phân giải native của Nano Banana (không ép trần `2400 px`, không phóng to ngược, không crop), tự tăng `_2, _3...` chống ghi đè, và copy sẵn preview qua `--preview-copy` (không cần lệnh `cp` rời).
 - **Dọn `.tmp_staging`**: ở Express One-Shot (hoặc ảnh cuối của folder), gắn thêm `--cleanup-staging ".tmp_staging/<job_name>"` ngay trong lệnh trên; ở chế độ Mặc định có thể gọi độc lập `finalize_retouch.py --cleanup-staging` sau khi duyệt (hoặc để `prep_srgb.py` tự dọn sau 24h).
 
 ## Step 5: Approval Checkpoint (Zero `read_file`)

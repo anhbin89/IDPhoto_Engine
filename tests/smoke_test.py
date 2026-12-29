@@ -188,10 +188,14 @@ def test_stage1(tmp: Path) -> None:
     cust_rm = json.loads(p_cust_rm_j.stdout)
     assert cust_rm["prompt"].lower().count("necklace") == 1, f"Expected jewelry clause once, got: {cust_rm['prompt']}"
 
-    # prep_srgb.py: bypass, <2MB hi-res resize, >2MB RGBA convert-before-resize, same-stem collision
+    # prep_srgb.py: bypass <=2752px (even >2MB), >2752px resize, RGBA <=2752px convert-only, same-stem collision
     folder = tmp / "s1_batch"
     folder.mkdir()
     color_srgb.save_jpeg_srgb(make_synthetic_portrait(800, 1000), folder / "IMG_01.jpg", dpi=(300, 300), quality=90)
+    heavy_noise = np.random.default_rng(7).integers(0, 255, (2600, 2000, 3), dtype=np.uint8)
+    heavy_bypass_jpg = folder / "HEAVY_BYPASS.jpg"
+    color_srgb.save_jpeg_srgb(Image.fromarray(heavy_noise, mode="RGB"), heavy_bypass_jpg, dpi=(300, 300), quality=100, subsampling=0)
+    assert heavy_bypass_jpg.stat().st_size > 2 * 1024 * 1024
     big_light_jpg = folder / "LIGHT_HI_RES.jpg"
     color_srgb.save_jpeg_srgb(make_synthetic_portrait(2400, 3200), big_light_jpg, dpi=(300, 300), quality=75, subsampling=2)
     assert big_light_jpg.stat().st_size < 2 * 1024 * 1024
@@ -202,15 +206,20 @@ def test_stage1(tmp: Path) -> None:
     work = ROOT / ".tmp_staging" / "smoke_test_job"
     p_prep = run_cmd([str(PREP_SRGB), "--input", str(folder), "--work-dir", str(work)])
     manifest = json.loads(p_prep.stdout)
-    assert manifest["count"] == 3
+    assert manifest["count"] == 4
     assert Path(manifest["output_root"]).name == "s1_batch_retouch"
     img01_targets = [Path(it["target_output_path"]).name for it in manifest["items"] if Path(it["original_path"]).stem == "IMG_01"]
     assert len(set(img01_targets)) == 2, f"Same-stem collision not avoided: {img01_targets}"
     by_name = {Path(it["original_path"]).name: it for it in manifest["items"]}
     assert by_name["IMG_01.jpg"]["fast_bypass_copy"] is True
+    assert by_name["HEAVY_BYPASS.jpg"]["fast_bypass_copy"] is True
+    assert by_name["HEAVY_BYPASS.jpg"]["resized_for_ai"] is False
+    assert (by_name["HEAVY_BYPASS.jpg"]["staged_width"], by_name["HEAVY_BYPASS.jpg"]["staged_height"]) == (2000, 2600)
+    assert by_name["LIGHT_HI_RES.jpg"]["fast_bypass_copy"] is False
     assert by_name["LIGHT_HI_RES.jpg"]["resized_for_ai"] is True
-    assert max(by_name["LIGHT_HI_RES.jpg"]["staged_width"], by_name["LIGHT_HI_RES.jpg"]["staged_height"]) == 2048
-    assert by_name["IMG_01.png"]["resized_for_ai"] is True
+    assert max(by_name["LIGHT_HI_RES.jpg"]["staged_width"], by_name["LIGHT_HI_RES.jpg"]["staged_height"]) == 2752
+    assert by_name["IMG_01.png"]["fast_bypass_copy"] is False
+    assert by_name["IMG_01.png"]["resized_for_ai"] is False
 
     # Folder re-run versioning (_retouch_2) vs --resume skipping existing
     out_v1_dir = tmp / "s1_batch_retouch"
@@ -221,26 +230,28 @@ def test_stage1(tmp: Path) -> None:
     p_rerun = run_cmd([str(PREP_SRGB), "--input", str(folder), "--work-dir", str(work)])
     man_rerun = json.loads(p_rerun.stdout)
     assert Path(man_rerun["output_root"]).name == "s1_batch_retouch_2", man_rerun["output_root"]
-    assert man_rerun["count"] == 3
+    assert man_rerun["count"] == 4
 
     p_resume = run_cmd([str(PREP_SRGB), "--input", str(folder), "--work-dir", str(work), "--resume"])
     man_resume = json.loads(p_resume.stdout)
     assert Path(man_resume["output_root"]).name == "s1_batch_retouch", man_resume["output_root"]
-    assert man_resume["skipped_count"] == 1 and man_resume["count"] == 2
+    assert man_resume["skipped_count"] == 1 and man_resume["count"] == 3
 
-    # finalize_retouch.py
+    # finalize_retouch.py: preserves 2K native AI resolution > 2400px with no default cap
     ai_img = tmp / "ai_out.png"
-    make_synthetic_portrait(1000, 1333).save(ai_img, format="PNG")
+    make_synthetic_portrait(1792, 2688).save(ai_img, format="PNG")
     target = tmp / "portrait_retouch.jpg"
     preview_copy = tmp / "artifacts" / "preview_v1.jpg"
     p_fin1 = run_cmd([
         str(FINALIZE), "--ai-image", str(ai_img), "--target-output", str(target),
-        "--width", "1200", "--height", "1600", "--dpi", "300", "--preview-copy", str(preview_copy),
+        "--width", "1792", "--height", "2688", "--dpi", "300", "--preview-copy", str(preview_copy),
     ])
     fin1 = json.loads(p_fin1.stdout)
     assert Path(fin1["output_path"]).resolve() == target.resolve()
+    assert fin1["final_size"] == [1792, 2688]
+    assert fin1["framing_action"] == "native_ai_resolution"
     assert preview_copy.is_file()
-    check_jpeg_spec(target, tuple(fin1["final_size"]), 300)
+    check_jpeg_spec(target, (1792, 2688), 300)
 
     p_fin2 = run_cmd([
         str(FINALIZE), "--ai-image", str(ai_img), "--target-output", str(target),
